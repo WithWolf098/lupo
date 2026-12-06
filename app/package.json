@@ -134,7 +134,7 @@
     "publish": {
       "provider": "github",
       "owner": "WithWolf098",
-      "repo": "lupo-releases",
+      "repo": "lupo",
       "releaseType": "release"
     }
   }
