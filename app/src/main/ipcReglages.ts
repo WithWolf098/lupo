@@ -1,0 +1,151 @@
+import { dialog, ipcMain } from 'electron';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import type { DemandeNotification, Equipe, IdService, ModeAuth, Onglets, Preferences } from '../shared/api';
+import { afficherNotification, changerSonNotification } from './notifications';
+import { definirBlenderManuel, detecter, testerCle } from './services';
+import { examinerCleRoblox, nomGroupeRoblox } from './roblox';
+import { etatDictee, installerDictee, surEtatDictee, transcrire } from './dictee';
+import { preparerPluginSkills } from './skills';
+import { ecrireMemoireGlobale, lireMemoire } from './memoire';
+import { chiffrer, cleApi, dechiffrer, ecrireReglagesFichier, equipesDe, lireReglagesFichier, prefsDe, reglagesPublics } from './reglages';
+import { deconnecterClaude, preparerClaude } from './compteClaude';
+import { lireUsageClaude } from './usageClaude';
+import { completerMiniatures, miniaturesRatees } from './modeles3d';
+import { chargerStockage } from './ipcProjets';
+import { envoyer, etat, fermerSession } from './etat';
+
+export function brancherIpcReglages(): void {
+  const h = ipcMain.handle.bind(ipcMain);
+
+  // Réglages
+  h('reglages:lire', () => reglagesPublics(lireReglagesFichier()));
+  h('reglages:ecrire', (_e, m: { auth?: ModeAuth; cleApi?: string; modele?: string; assistantFini?: boolean; onglets?: Onglets; equipes?: Equipe[] }) => {
+    const r = lireReglagesFichier();
+    if (m.onglets) r.onglets = m.onglets;
+    if (Array.isArray(m.equipes)) r.equipes = equipesDe({ ...r, equipes: m.equipes });
+    if (m.auth) r.auth = m.auth;
+    if (m.modele !== undefined) r.modele = m.modele;
+    if (m.assistantFini !== undefined) r.assistantFini = m.assistantFini;
+    if (m.cleApi !== undefined) {
+      if (m.cleApi === '') delete r.cleApi;
+      else r.cleApi = chiffrer(m.cleApi);
+    }
+    ecrireReglagesFichier(r);
+    if (m.auth || m.cleApi !== undefined) fermerSession(); // la prochaine conversation prendra la nouvelle connexion
+    return reglagesPublics(r);
+  });
+  h('reglages:racine', (_e, dossier: string) => {
+    if (!dossier?.trim() || !path.isAbsolute(dossier)) throw new Error('Choisis un dossier complet (ex : D:\\MesJeux\\Logiciel).');
+    fs.mkdirSync(dossier, { recursive: true });
+    const r = lireReglagesFichier();
+    r.racine = path.resolve(dossier);
+    ecrireReglagesFichier(r);
+    chargerStockage();
+    envoyer('bibli:change');
+    return reglagesPublics(r);
+  });
+
+  h('memoire:globale', () => lireMemoire('partout'));
+  h('memoire:ecrireGlobale', (_e, lignes: unknown) =>
+    ecrireMemoireGlobale(Array.isArray(lignes) ? lignes.filter((l): l is string => typeof l === 'string') : []),
+  );
+  h('reglages:skill', (_e, id: string, actif: boolean) => {
+    const r = lireReglagesFichier();
+    const desactives = new Set(r.skillsDesactives ?? []);
+    if (actif) desactives.delete(id);
+    else desactives.add(id);
+    r.skillsDesactives = [...desactives];
+    ecrireReglagesFichier(r);
+    etat.pluginSkills = preparerPluginSkills(r.skillsDesactives); // pour les prochains agents
+    return reglagesPublics(r);
+  });
+  h('reglages:blender', async (_e, mode: 'choisir' | 'auto') => {
+    const r = lireReglagesFichier();
+    if (mode === 'choisir') {
+      const c = await dialog.showOpenDialog(etat.fenetre!, {
+        title: 'Où est Blender ? Choisis le fichier blender.exe',
+        defaultPath: etat.cheminBlender ? path.dirname(etat.cheminBlender) : process.env.ProgramFiles,
+        filters: [{ name: 'Blender', extensions: ['exe'] }],
+        properties: ['openFile'],
+      });
+      if (c.canceled || !c.filePaths[0]) return reglagesPublics(r);
+      const f = c.filePaths[0];
+      if (path.basename(f).toLowerCase() !== 'blender.exe') throw new Error('Choisis le fichier « blender.exe » (dans le dossier d’installation de Blender).');
+      r.blender = f;
+    } else delete r.blender;
+    ecrireReglagesFichier(r);
+    definirBlenderManuel(r.blender);
+    etat.blender.oublier();
+    etat.cheminBlender = await etat.blender.chemin();
+    miniaturesRatees.clear(); // ont pu rater faute de Blender
+    void completerMiniatures();
+    return reglagesPublics(r);
+  });
+
+  h('reglages:robloxGroupe', async (_e, g: { id: string; cle: string } | null) => {
+    const r = lireReglagesFichier();
+    if (!g) delete r.robloxGroupe;
+    else {
+      const id = String(g.id ?? '')
+        .trim()
+        .replace(/^.*\/(groups|communities)\/(\d+).*$/i, '$2');
+      if (!/^\d+$/.test(id)) throw new Error('L’ID du groupe ne contient que des chiffres (il est dans l’adresse de la page du groupe).');
+      const cle = String(g.cle ?? '').trim();
+      if (!cle) throw new Error('Colle la clé API créée dans le groupe.');
+      const k = await examinerCleRoblox(cle);
+      if (!k.envoiPossible) throw new Error('Clé valide, mais sans la permission « Assets » (lecture + écriture).');
+      if (k.groupId && k.groupId !== id) throw new Error(`Cette clé appartient au groupe ${k.groupId}, pas au groupe ${id}.`);
+      r.robloxGroupe = { id, nom: await nomGroupeRoblox(id), cle: chiffrer(cle) };
+    }
+    ecrireReglagesFichier(r);
+    return reglagesPublics(r);
+  });
+
+  // Notifications Lupo (fenêtre + son)
+  h('notif:afficher', (_e, d: DemandeNotification) => afficherNotification(d));
+  h('reglages:sonNotification', (_e, mode: 'choisir' | 'base') => changerSonNotification(mode === 'choisir' ? 'choisir' : 'base'));
+
+  // Services externes
+  h('services:detecter', () => detecter());
+  h('claude:deconnecter', () => deconnecterClaude());
+  h('claude:usage', () => lireUsageClaude());
+  h('reglages:prefs', (_e, m: Partial<Preferences>) => {
+    const r = lireReglagesFichier();
+    const prefs = prefsDe({ ...r, prefs: { ...r.prefs, ...m } });
+    r.prefs = prefs;
+    ecrireReglagesFichier(r);
+    etat.fenetre?.webContents.setZoomFactor(prefs.zoom);
+    return reglagesPublics(r);
+  });
+  h('claude:preparer', (_e, action: 'installer' | 'connecter' | 'node') => preparerClaude(action === 'installer' || action === 'node' ? action : 'connecter'));
+  h('services:regler', (_e, id: IdService, m: { actif?: boolean; cle?: string }) => {
+    const r = lireReglagesFichier();
+    const s = { actif: false, ...r.services?.[id] };
+    if (m.actif !== undefined) s.actif = m.actif;
+    if (m.cle !== undefined) {
+      if (m.cle === '') delete s.cle;
+      else s.cle = chiffrer(m.cle);
+    }
+    r.services = { ...r.services, [id]: s };
+    ecrireReglagesFichier(r);
+    fermerSession(); // les agents reçoivent les clés au démarrage
+    return reglagesPublics(r);
+  });
+  // Dictée vocale
+  surEtatDictee((e) => etat.fenetre?.webContents.send('dictee:etat', e));
+  h('dictee:etat', () => etatDictee());
+  h('dictee:installer', (_e, modele: 'base' | 'small') => installerDictee(modele === 'small' ? 'small' : 'base'));
+  h('dictee:transcrire', (_e, wav: Uint8Array) => {
+    const r = lireReglagesFichier();
+    const p = prefsDe(r);
+    const service = p.dictee.moteur === 'local' ? undefined : r.services?.[p.dictee.moteur];
+    return transcrire(wav, { ...p.dictee, langue: p.langue, cle: service?.actif ? dechiffrer(service.cle) : undefined });
+  });
+  h('services:tester', (_e, id: IdService | 'anthropic', cle?: string) => {
+    const r = lireReglagesFichier();
+    const k = cle?.trim() || (id === 'anthropic' ? cleApi(r) : dechiffrer(r.services?.[id]?.cle));
+    if (!k) return { ok: false, message: 'Aucune clé à tester.' };
+    return testerCle(id, k);
+  });
+}

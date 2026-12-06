@@ -1,0 +1,25 @@
+# Dépendances et sorties de compilation
+app/node_modules/
+app/dist/
+app/release/
+
+# Gros binaires téléchargés (Rojo, Lune)
+outils/*.exe
+
+# Données locales
+Bibliotheque/
+Inspirations/
+projets.json
+Ancien logo/
+
+# Dépôt séparé (public) du serveur du radar
+radar-serveur/
+
+# Veilleur du MCP de Roblox (copie locale de l’état)
+Outils_Createur/etat/
+
+# Notes privées
+Logiciel_Memory/
+CLAUDE.md
+.env
+.env.*
