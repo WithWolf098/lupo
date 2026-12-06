@@ -3,11 +3,12 @@ import * as os from 'node:os';
 import { lireJournal } from './journal';
 
 /**
- * Rapport d'erreur envoyé au créateur : un salon Discord privé via un webhook.
- * À remplir une fois : Discord → salon privé → Réglages → Intégrations → Webhooks → copier l'URL.
- * Si l'URL fuite : la supprimer dans Discord et en créer une autre (ça ne donne aucun accès de lecture).
+ * Rapport d'erreur envoyé au créateur : Lupo l'envoie à un petit relais (`relais-rapports/`, Worker Cloudflare)
+ * qui le transmet au salon Discord privé. L'adresse du webhook Discord n'est JAMAIS dans ce code
+ * (le dépôt est public) : elle reste en secret dans le relais.
+ * À remplir une fois, après `npx wrangler deploy` : l'adresse du relais (voir relais-rapports/README.md).
  */
-const URL_WEBHOOK = 'https://discord.com/api/webhooks/1576745985336418314/igQkBpIV2EAm2LQaCJnRyfbhdT5KTPwX54yF8E3YO-s8sg0rY6HNUwxjgySXNWRBEHyK';
+const URL_RELAIS = '';
 
 const ENTREES_MAX = 30;
 const PAUSE_MS = 30_000; // un seul envoi toutes les 30 s (anti-spam)
@@ -42,14 +43,16 @@ export function construireRapport(): string {
 
 /** Envoie le rapport ; renvoie un texte d'erreur si ça échoue, null si c'est parti. */
 export async function envoyerRapport(): Promise<string | null> {
-  if (!URL_WEBHOOK) return 'L’envoi de rapports n’est pas encore configuré dans cette version.';
+  if (!URL_RELAIS) return 'L’envoi de rapports n’est pas encore configuré dans cette version.';
   if (Date.now() - dernierEnvoi < PAUSE_MS) return 'Rapport déjà envoyé, attends quelques secondes.';
   try {
-    const form = new FormData();
-    form.append('content', `Rapport d'erreur Lupo ${app.getVersion()}`);
-    form.append('files[0]', new Blob([construireRapport()], { type: 'text/plain' }), 'rapport.txt');
-    const r = await fetch(URL_WEBHOOK, { method: 'POST', body: form, signal: AbortSignal.timeout(20_000) });
-    if (!r.ok) return `Envoi refusé (${r.status}).`;
+    const r = await fetch(URL_RELAIS, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain; charset=utf-8', 'X-Lupo-Version': app.getVersion() },
+      body: construireRapport(),
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!r.ok) return r.status === 429 ? 'Trop de rapports, attends une minute.' : `Envoi refusé (${r.status}).`;
     dernierEnvoi = Date.now();
     return null;
   } catch (e) {
