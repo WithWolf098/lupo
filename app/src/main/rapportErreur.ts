@@ -8,7 +8,7 @@ import { lireJournal } from './journal';
  * (le dépôt est public) : elle reste en secret dans le relais.
  * À remplir une fois, après `npx wrangler deploy` : l'adresse du relais (voir relais-rapports/README.md).
  */
-const URL_RELAIS = '';
+const URL_RELAIS = 'https://lupo-relais.lupo-alexy.workers.dev';
 
 const ENTREES_MAX = 30;
 const PAUSE_MS = 30_000; // un seul envoi toutes les 30 s (anti-spam)
