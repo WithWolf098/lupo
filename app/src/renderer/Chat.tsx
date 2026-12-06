@@ -2,7 +2,7 @@ import Choix from './Choix';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
-import { MIME_ASSET, NOMS_STYLES_3D } from '../shared/api';
+import { MIME_ASSET, NOMS_STYLES_3D, THEMES_DA } from '../shared/api';
 import type { AssetGlisse, AssetJoint, ImageJointe, InfoConversation, ChoixStyle3D, ModeExemple, ModePermission, Projet, Question, ReponseAsset, ReservationStudio, Style3D, TypeAsset } from '../shared/api';
 import { api, messageErreur, nomDe } from './api';
 import { type Agent, type Element, type Etat, enAttente, etatDe, nomAgent, useAgent, useAgents, useMagasin } from './agents';
@@ -12,6 +12,7 @@ import { cleBrouillon, ecrireBrouillonAgent, lireBrouillon, type ImageBrouillon 
 import { BoutonMicro } from './Dictee';
 import { ouvrirPalette } from './commandes';
 import { t, tn, langueActuelle } from './i18n';
+import { usePrefs } from './prefs';
 import {
   IAppareil,
   IBulle,
@@ -100,7 +101,7 @@ const EFFORTS = [
 ];
 
 /** Menu modèle + effort (comme dans VS Code). */
-function MenuModele({ agent, magasin }: { agent: Agent; magasin: ReturnType<typeof useMagasin> }) {
+function MenuModele({ agent, magasin, auto }: { agent: Agent; magasin: ReturnType<typeof useMagasin>; auto: boolean }) {
   const [ouvert, setOuvert] = useState(false);
   const racine = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -118,7 +119,7 @@ function MenuModele({ agent, magasin }: { agent: Agent; magasin: ReturnType<type
     <div className="menu-modele" ref={racine}>
       <button className="menu-modele-bouton" onClick={() => setOuvert((v) => !v)}>
         {t(modele.nom)}
-        {effort ? ` · ${t(effort.nom)}` : ''}
+        {effort ? ` · ${t(effort.nom)}` : auto ? ` · ${t('effort auto')}` : ''}
       </button>
       {ouvert && (
         <div className="menu-modele-liste">
@@ -134,7 +135,7 @@ function MenuModele({ agent, magasin }: { agent: Agent; magasin: ReturnType<type
           ))}
           <div className="menu-modele-effort">
             <span>
-              {t('Effort')} <small>({effort ? t(effort.nom) : t('Par défaut')})</small>
+              {t('Effort')} <small>({effort ? t(effort.nom) : auto ? t('auto, d’après chaque message') : t('Par défaut')})</small>
             </span>
             <span className="menu-modele-points">
               {EFFORTS.map((x, i) => (
@@ -547,7 +548,7 @@ function BadgeStudio({ agentId, reservation, agents }: { agentId: string; reserv
 }
 
 /** Ligne vivante : ce que fait Claude, depuis combien de temps. */
-function LigneActivite({ agent }: { agent: Agent }) {
+function LigneActivite({ agent, attendStudio }: { agent: Agent; attendStudio?: string | null }) {
   const [, tic] = useState(0);
   useEffect(() => {
     const t = setInterval(() => tic((x) => x + 1), 1000);
@@ -558,8 +559,14 @@ function LigneActivite({ agent }: { agent: Agent }) {
 
   let texte = t('Claude réfléchit…');
   let classe = '';
-  if (etat === 'attente') {
+  if (agent.routage) {
+    texte = t('Lupo choisit : réponse rapide ou agent complet…');
+  } else if (etat === 'attente') {
     texte = t('En attente de ta réponse…');
+    classe = 'attente';
+  } else if (attendStudio) {
+    // L'outil Studio est demandé mais un autre agent a Studio : il ne tourne pas encore.
+    texte = t('Claude attend son tour pour Studio ({agent} l’utilise)…', { agent: attendStudio });
     classe = 'attente';
   } else {
     const outil = [...agent.elements].reverse().find((x): x is Extract<Element, { k: 'outil' }> => x.k === 'outil');
@@ -643,6 +650,9 @@ export function PanneauAgent({ agentId, projet, actif, compact, onActiver, onOuv
     return () => window.removeEventListener('lupo:brouillon', f);
   }, [cleBrou]);
   const [erreurJointe, setErreurJointe] = useState('');
+  /** Bouton « + d'effort » : un niveau d'effort au-dessus pour le prochain message seulement. */
+  const [plusEffort, setPlusEffort] = useState(false);
+  const routageAuto = usePrefs().routageAuto;
   const [survol, setSurvol] = useState(false);
   const reservation = useReservationStudio(projet.chemin);
   const { agents } = useAgents();
@@ -733,7 +743,8 @@ export function PanneauAgent({ agentId, projet, actif, compact, onActiver, onOuv
     enBas.current = true;
     if (diffusion) return magasin.diffuser(texte, jointes); // vide aussi la saisie partagée
     setSaisieLocale('');
-    void magasin.envoyer(agentId, texte, jointes);
+    setPlusEffort(false);
+    void magasin.envoyer(agentId, texte, jointes, { router: true, plusEffort });
   }
   const peutEnvoyer = !!saisie.trim() || images.length > 0 || fichiers.length > 0 || assetsJoints.length > 0;
 
@@ -850,6 +861,38 @@ export function PanneauAgent({ agentId, projet, actif, compact, onActiver, onOuv
                     </div>
                   ) : null}
                   {x.texte}
+                  {x.route?.effort && (
+                    <span className="msg-route" title={t(x.route.raison)}>
+                      {t('Effort {niveau}', { niveau: t(EFFORTS.find((e) => e.id === x.route?.effort)?.nom ?? x.route.effort).toLowerCase() })}
+                      {x.route.plus ? '' : ` · ${t('auto')}`}
+                    </span>
+                  )}
+                </div>
+              );
+            case 'rapide':
+              return (
+                <div key={x.id} className={`msg-claude msg-rapide ${x.corrige ? 'corrige' : ''}`}>
+                  <div className="markdown" dangerouslySetInnerHTML={{ __html: md(x.texte) }} />
+                  <div className="pied-rapide">
+                    <span
+                      title={t('Question générale : réponse d’un modèle léger, sans outils ni accès au projet. L’agent la reçoit avec ton prochain message. ({raison})', {
+                        raison: t(x.raison),
+                      })}
+                    >
+                      {t('Réponse rapide · {modele}', { modele: x.modele })}
+                      {magasin.parCle && x.coutUsd > 0 ? ` · ${x.coutUsd.toFixed(3)} $` : ''}
+                    </span>
+                    {x.corrige ? (
+                      <span>{t('passée à l’agent complet')}</span>
+                    ) : (
+                      !agent.enCours &&
+                      !agent.fiche && (
+                        <button className="lien-rapide" onClick={() => magasin.passerAgent(agentId, x.id)}>
+                          {t('Passer à l’agent complet')}
+                        </button>
+                      )
+                    )}
+                  </div>
                 </div>
               );
             case 'texte': {
@@ -901,6 +944,8 @@ export function PanneauAgent({ agentId, projet, actif, compact, onActiver, onOuv
               return <CarteChoix key={x.demande} el={x} choisir={(d, i) => magasin.choisir(agentId, d, i)} />;
             case 'exemples':
               return <CarteExemples key={x.demande} el={x} repondre={(d, ex, mode, details, style) => magasin.repondreExemple(agentId, d, ex, mode, details, style)} />;
+            case 'da':
+              return <CarteDa key={x.demande} el={x} repondre={(r) => magasin.repondreDa(agentId, x.demande, r)} />;
             case 'validation':
               return <CarteValidation key={x.demande} el={x} projet={projet.chemin} />;
             case 'info':
@@ -928,7 +973,19 @@ export function PanneauAgent({ agentId, projet, actif, compact, onActiver, onOuv
               );
           }
         })}
-        {agent.enCours && <LigneActivite agent={agent} />}
+        {agent.enCours && (
+          <LigneActivite
+            agent={agent}
+            attendStudio={
+              reservation.attente.includes(agentId)
+                ? (() => {
+                    const p = agents.find((x) => x.id === reservation.pilote);
+                    return p ? nomAgent(p) : t('un autre agent');
+                  })()
+                : null
+            }
+          />
+        )}
         {agent.fiche?.par === 'haiku' && (
           <div className="ligne-activite">
             <span className="etoile">✻</span>
@@ -1132,7 +1189,17 @@ export function PanneauAgent({ agentId, projet, actif, compact, onActiver, onOuv
               </option>
             ))}
           </Choix>
-          <MenuModele agent={agent} magasin={magasin} />
+          <MenuModele agent={agent} magasin={magasin} auto={routageAuto} />
+          {!diffusion && (
+            <button
+              className={`bouton-plus-effort ${plusEffort ? 'actif' : ''}`}
+              aria-pressed={plusEffort}
+              title={t('Plus d’effort pour le prochain message seulement (un niveau au-dessus ; part toujours à l’agent complet)')}
+              onClick={() => setPlusEffort((v) => !v)}
+            >
+              {t('+ d’effort')}
+            </button>
+          )}
           <span className="pousse" />
           {diffusion && (
             <span className="etiquette-diffusion" title={t('Diffuser les frappes est allumé (barre du projet)')}>
@@ -1771,6 +1838,114 @@ function CarteExemples({
       )}
       <button className="bouton generer" onClick={() => envoyer(null, 'aucun')}>
         ✨ {styles.length ? (aucunExemple ? t('Créer en {nom}', { nom: nomStyle }) : t('Aucun : crée de zéro en {nom}', { nom: nomStyle })) : t('Aucun : crée de zéro')}
+      </button>
+    </div>
+  );
+}
+
+/** Pastilles de couleurs d'une palette. */
+function Palette({ couleurs }: { couleurs: string[] }) {
+  return (
+    <span className="da-palette">
+      {couleurs.map((c, i) => (
+        <span key={i} className="da-couleur" style={{ background: c }} title={c} />
+      ))}
+    </span>
+  );
+}
+
+/**
+ * Direction artistique du jeu (outil choisir_da) : forme (le même coffre dans chaque style) + thème (pastilles ou texte
+ * libre) ; palette du thème choisi (ou de la proposition de l'agent), sinon l'agent la choisit après.
+ */
+function CarteDa({
+  el,
+  repondre,
+}: {
+  el: Extract<Element, { k: 'da' }>;
+  repondre: (r: { forme: Style3D; theme: string; palette: string[]; ambiance: string; ecarts: string }) => void;
+}) {
+  const p = el.proposition;
+  const [forme, setForme] = useState<Style3D>(p?.forme ?? el.da.forme ?? 'studs');
+  const [theme, setTheme] = useState(p?.theme ?? el.da.theme ?? '');
+  const [ecarts, setEcarts] = useState(el.da.ecarts ?? '');
+  const [voirEcarts, setVoirEcarts] = useState(!!el.da.ecarts);
+  // Couleurs et ambiance connues pour un thème : la proposition de l'agent, la DA actuelle ou une pastille.
+  const connus = useMemo(() => {
+    const m = new Map<string, { palette: string[]; ambiance: string }>();
+    for (const x of THEMES_DA) m.set(x.nom.toLowerCase(), { palette: x.palette, ambiance: x.ambiance });
+    if (el.da.theme) m.set(el.da.theme.toLowerCase(), { palette: el.da.palette, ambiance: el.da.ambiance ?? '' });
+    if (p?.theme) m.set(p.theme.toLowerCase(), { palette: p.palette ?? [], ambiance: p.ambiance ?? '' });
+    return m;
+  }, [el.da, p]);
+  const infos = connus.get(theme.trim().toLowerCase());
+  const valider = () => theme.trim() && repondre({ forme, theme: theme.trim(), palette: infos?.palette ?? [], ambiance: infos?.ambiance ?? '', ecarts: voirEcarts ? ecarts : '' });
+  if (el.statut)
+    return (
+      <div className="carte-demande carte-choix repondue">
+        <div className="carte-titre">
+          <span className="point-info" /> {t('Direction artistique du jeu')}
+        </div>
+        <div className="aide da-repondue">
+          {el.statut} {el.palette && el.palette.length > 0 && <Palette couleurs={el.palette} />}
+        </div>
+      </div>
+    );
+  return (
+    <div className="carte-demande carte-choix carte-da">
+      <div className="carte-titre">
+        <span className="point-info" /> {t('Avant de créer « {pour} » : direction artistique du jeu', { pour: el.pour })}
+      </div>
+      <div className="aide">{t('Tout ce qui se voit (map, interfaces, modèles, monstres, icônes) suivra la forme et le thème choisis.')}</div>
+      {p?.raison && <div className="da-proposition">💡 {t('Proposition de l’agent : {raison}', { raison: p.raison })}</div>}
+      <div className="da-titre">{t('Forme')}</div>
+      <div className="vignettes-choix">
+        {el.styles.map((o) => (
+          <button key={o.id} className={`vignette-choix ${forme === o.id ? 'choisie' : ''}`} title={t(o.description)} onClick={() => setForme(o.id)}>
+            <span className="vignette-image">{o.image ? <img src={o.image} alt="" /> : <span className="icone-asset">🧊</span>}</span>
+            <span className="vignette-nom">{t(o.nom)}</span>
+          </button>
+        ))}
+      </div>
+      <div className="da-titre">{t('Thème')}</div>
+      <div className="pilules-choix da-themes">
+        {[...(p?.theme && !THEMES_DA.some((x) => x.nom.toLowerCase() === p.theme!.toLowerCase()) ? [p.theme] : []), ...THEMES_DA.map((x) => x.nom)].map((nom) => (
+          <button key={nom} className={theme.trim().toLowerCase() === nom.toLowerCase() ? 'actif' : ''} onClick={() => setTheme(nom)}>
+            {t(nom)}
+          </button>
+        ))}
+      </div>
+      <input
+        value={theme}
+        placeholder={t('Ou décris ton thème (ex. moyen-âge sombre, néon futuriste)')}
+        onChange={(e) => setTheme(e.target.value)}
+        onKeyDown={(e) => e.key === 'Enter' && valider()}
+      />
+      {theme.trim() && (
+        <div className="aide da-couleurs" title={infos?.ambiance || undefined}>
+          {infos && infos.palette.length > 0 ? (
+            <>
+              <Palette couleurs={infos.palette} /> {t('Couleurs du thème')}
+            </>
+          ) : (
+            t('L’agent choisira les couleurs et l’ambiance de ce thème.')
+          )}
+        </div>
+      )}
+      {voirEcarts ? (
+        <input
+          value={ecarts}
+          placeholder={t('Exceptions voulues (ex. interface futuriste malgré le thème)')}
+          onChange={(e) => setEcarts(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && valider()}
+        />
+      ) : (
+        <button className="bouton fantome da-ecarts" onClick={() => setVoirEcarts(true)}>
+          {t('Ajouter une exception voulue')}
+        </button>
+      )}
+      <button className="bouton principal" disabled={!theme.trim()} onClick={valider}>
+        {t('Valider : {forme} · {theme}', { forme: t(NOMS_STYLES_3D[forme]), theme: theme.trim() || '…' })}
       </button>
     </div>
   );

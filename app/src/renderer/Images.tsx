@@ -365,6 +365,8 @@ function PageEditeur({ projet, ouvert, onMessage, onFermer }: { projet: string; 
   const [vue, setVue] = useState<Vue>(null);
   const [travail, setTravail] = useState<string | null>(null);
   const [menu, setMenu] = useState<'image' | 'exporter' | 'generer' | null>(null);
+  /** Prompt amélioré par Lupo envoyé à la dernière génération (reprenable dans le menu Générer). */
+  const [dernierPrompt, setDernierPrompt] = useState<string | null>(null);
   const [roblox, setRoblox] = useState(false);
   const [resultat, setResultat] = useState<{ asset: string; roblox?: string; erreur?: string } | null>(
     ouvert.info?.robloxId ? { asset: ouvert.info.bibli ?? '', roblox: `rbxassetid://${ouvert.info.robloxId}` } : null,
@@ -662,10 +664,12 @@ function PageEditeur({ projet, ouvert, onMessage, onFermer }: { projet: string; 
               onGenerer={(d, nomCalque) => {
                 setMenu(null);
                 void lancer(t('Création de l’image par l’IA (jusqu’à une minute)…'), async () => {
-                  const urls = await api.genererImageEditeur(projet, d);
-                  await ed.ajouterImagesGenerees(urls, nomCalque);
+                  const r = await api.genererImageEditeur(projet, d);
+                  await ed.ajouterImagesGenerees(r.images, nomCalque);
+                  setDernierPrompt(r.prompt ?? null);
                 });
               }}
+              dernierPrompt={dernierPrompt}
             />
           )}
         </div>
@@ -1007,34 +1011,50 @@ function MenuImage({ ed, onFermer }: { ed: TypeEditeur; onFermer: () => void }) 
 }
 
 /** « Générer » : description + format + IA ; l'image (ou les images) arrive en calque. */
-function MenuGenerer({ ed, onGenerer }: { ed: TypeEditeur; onGenerer: (d: GenerationEditeur, nom: string) => void }) {
-  const [outils, setOutils] = useState<{ openai: boolean; gemini: boolean } | null>(null);
+function MenuGenerer({
+  ed,
+  onGenerer,
+  dernierPrompt,
+}: {
+  ed: TypeEditeur;
+  onGenerer: (d: GenerationEditeur, nom: string) => void;
+  dernierPrompt: string | null;
+}) {
+  const [outils, setOutils] = useState<{ openai: boolean; gemini: boolean; chatgpt: boolean } | null>(null);
   const [description, setDescription] = useState('');
   const [format, setFormat] = useState<GenerationEditeur['format']>(
     ed.largeur > ed.hauteur * 1.2 ? 'paysage' : ed.hauteur > ed.largeur * 1.2 ? 'portrait' : 'carre',
   );
   const [transparent, setTransparent] = useState(true);
   const [nombre, setNombre] = useState(1);
-  const [service, setService] = useState<'openai' | 'gemini' | null>(null);
+  const [service, setService] = useState<'openai' | 'gemini' | 'chatgpt' | null>(null);
   const [depart, setDepart] = useState(false);
   const imageChoisie = ed.selection()[0] instanceof ObjetImage;
   useEffect(() => {
     void api
       .outilsCreation()
       .then((o) => {
-        setOutils({ openai: o.openai, gemini: o.gemini });
-        setService(o.openai ? 'openai' : o.gemini ? 'gemini' : null);
+        setOutils({ openai: o.openai, gemini: o.gemini, chatgpt: o.chatgpt });
+        setService(o.chatgpt ? 'chatgpt' : o.openai ? 'openai' : o.gemini ? 'gemini' : null);
       })
-      .catch(() => setOutils({ openai: false, gemini: false }));
+      .catch(() => setOutils({ openai: false, gemini: false, chatgpt: false }));
   }, []);
   if (!outils) return <div className="img-menu img-menu-generer aide">{t('Chargement…')}</div>;
-  if (!outils.openai && !outils.gemini)
+  if (!outils.openai && !outils.gemini && !outils.chatgpt)
     return (
       <div className="img-menu img-menu-generer">
-        <p className="aide">{t('Aucune IA d’images n’est branchée : active OpenAI Images ou Google Gemini dans Réglages → Services.')}</p>
+        <p className="aide">{t('Aucune IA d’images n’est branchée : active ChatGPT, OpenAI Images ou Google Gemini dans Réglages → Services.')}</p>
       </div>
     );
-  const avecDepart = depart && imageChoisie && service === 'gemini';
+  const services = (
+    [
+      ['chatgpt', 'ChatGPT'],
+      ['openai', 'OpenAI'],
+      ['gemini', 'Gemini'],
+    ] as const
+  ).filter(([s]) => outils[s]);
+  const departPossible = outils.gemini || outils.chatgpt;
+  const avecDepart = depart && imageChoisie && (service === 'gemini' || service === 'chatgpt');
   const envoyer = async () => {
     const reference = avecDepart ? ((await ed.pngCalqueChoisi()) ?? undefined) : undefined;
     const nom = description.trim().split(/\s+/).slice(0, 4).join(' ').slice(0, 40) || 'Image IA';
@@ -1054,6 +1074,15 @@ function MenuGenerer({ ed, onGenerer }: { ed: TypeEditeur; onGenerer: (d: Genera
           if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && description.trim()) void envoyer();
         }}
       />
+      {dernierPrompt && (
+        <button
+          className="bouton-lien img-dernier-prompt"
+          title={`${t('Prompt amélioré par Lupo, envoyé à la dernière génération (clic : le reprendre ici) :')}\n\n${dernierPrompt}`}
+          onClick={() => setDescription(dernierPrompt)}
+        >
+          {t('Reprendre le dernier prompt envoyé')}
+        </button>
+      )}
       <div className="pilules-choix img-pilules">
         {(
           [
@@ -1067,37 +1096,48 @@ function MenuGenerer({ ed, onGenerer }: { ed: TypeEditeur; onGenerer: (d: Genera
           </button>
         ))}
       </div>
-      {outils.openai && outils.gemini && (
+      {services.length > 1 && (
         <div className="pilules-choix img-pilules">
-          <button className={service === 'openai' ? 'actif' : ''} onClick={() => setService('openai')}>
-            OpenAI
-          </button>
-          <button className={service === 'gemini' ? 'actif' : ''} onClick={() => setService('gemini')}>
-            Gemini
-          </button>
+          {services.map(([s, n]) => (
+            <button
+              key={s}
+              className={service === s ? 'actif' : ''}
+              title={s === 'chatgpt' ? t('Avec ton abonnement ChatGPT : rien à payer par image, mais plus lent (1 à quelques minutes)') : undefined}
+              onClick={() => {
+                setService(s);
+                if (s === 'openai') setDepart(false);
+              }}
+            >
+              {n}
+            </button>
+          ))}
         </div>
       )}
       <label className="decoupeur-case">
         <input type="checkbox" checked={transparent} onChange={(e) => setTransparent(e.target.checked)} /> {t('Fond transparent')}
       </label>
-      {imageChoisie && outils.gemini && (
-        <label className="decoupeur-case" title={t('Gemini part de l’image du calque choisi (ex. « la même en or »)')}>
+      {imageChoisie && departPossible && (
+        <label className="decoupeur-case" title={t('L’IA part de l’image du calque choisi (ex. « la même en or »)')}>
           <input
             type="checkbox"
             checked={depart}
             onChange={(e) => {
               setDepart(e.target.checked);
-              if (e.target.checked) setService('gemini');
+              if (e.target.checked && service !== 'gemini' && service !== 'chatgpt') setService(outils.chatgpt ? 'chatgpt' : 'gemini');
             }}
           />{' '}
-          {t('Partir du calque choisi (Gemini)')}
+          {t('Partir du calque choisi')}
         </label>
       )}
       <Curseur libelle={t('Versions')} valeur={nombre} min={1} max={4} onChange={setNombre} />
       <button className="bouton principal petit" disabled={!description.trim()} onClick={() => void envoyer()}>
         ✨ {t('Générer')}
       </button>
-      <p className="aide">{t('Payant chez le service choisi. Chaque version arrive en calque.')}</p>
+      <p className="aide">
+        {service === 'chatgpt'
+          ? t('Compris dans ton abonnement ChatGPT (1 à quelques minutes). Chaque version arrive en calque.')
+          : t('Payant chez le service choisi. Chaque version arrive en calque.')}
+      </p>
     </div>
   );
 }

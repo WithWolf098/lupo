@@ -704,16 +704,20 @@ export function Espace({ projet, visible }: { projet: Projet; visible: boolean }
           )}
         </div>
 
+        {/* Trois zones : les jauges restent au centre tant que la gauche tient dans sa moitié, sinon elles se poussent (jamais par-dessus). */}
         <footer className="barre-etat">
-          <BoutonSynchro projet={projet} />
-          <button onClick={basculerTerminal} title={t('Terminal (Ctrl+`)')}>
-            <ITerminal width={13} height={13} /> {t('Terminal')}
-          </button>
-          <VoyantStudio projet={projet} rafraichir={compagnon} />
+          <span className="barre-etat-gauche">
+            <BoutonSynchro projet={projet} />
+            <button onClick={basculerTerminal} title={t('Terminal (Ctrl+`)')}>
+              <ITerminal width={13} height={13} /> {t('Terminal')}
+            </button>
+            <VoyantStudio projet={projet} rafraichir={compagnon} />
+          </span>
           <JaugesUsage />
-          <span className="pousse" />
-          <span className="attenue" title={projet.chemin}>
-            {projet.chemin}
+          <span className="barre-etat-droite">
+            <span className="attenue" title={projet.chemin}>
+              {projet.chemin}
+            </span>
           </span>
         </footer>
 

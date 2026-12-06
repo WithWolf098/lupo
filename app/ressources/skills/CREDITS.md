@@ -17,5 +17,8 @@ Les skills de ce dossier ont été écrits pour Lupo (TypeScript / roblox-ts). P
   https://github.com/Gaius114/blender-claude-mcp
 - **zriptic/roclicks-skills** (RoClicks, skills `roblox-vfx` — lui-même adapté du skill Roqer — et `roblox-ui-maker` : chiffres des couches d'un impact, couleurs, pièges Roblox, contrôles d'interface ; skills `effets-visuels` et `interfaces` ; registre de sons, ducking, niveaux de mastering : skill `sons`) — Licence MIT. Aucun code repris.
   https://github.com/zriptic/roclicks-skills
+- **nidhinjs/prompt-master** (améliorateur de prompts de Lupo, `src/main/prompts.ts` : ordre sujet → décor → style → couleurs et lumière → cadrage → « à éviter », retouche décrite par le seul changement, critères de réussite) — Licence MIT.
+  Copyright (c) 2026 Nidhin Joseph Nelson. Méthode seulement, gabarits réécrits pour Lupo.
+  https://github.com/nidhinjs/prompt-master
 
 Les textes n'ont pas été recopiés : les règles ont été réécrites en français et adaptées à roblox-ts.

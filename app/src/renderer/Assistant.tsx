@@ -117,8 +117,100 @@ function SaisieCle({
   );
 }
 
+/**
+ * ChatGPT (abonnement) : Lupo lance Codex, l'outil officiel d'OpenAI, qui garde lui-même la connexion au compte.
+ * Étapes : Node.js → installer Codex → se connecter avec ChatGPT. Revérifie en revenant dans Lupo.
+ */
+function EtapesCodex({ det, onDetections }: { det: Detections | null; onDetections?: (d: Detections) => void }) {
+  const [attente, setAttente] = useState<'' | 'node' | 'installer' | 'connecter'>('');
+  const [erreur, setErreur] = useState('');
+
+  useEffect(() => {
+    if (!onDetections) return;
+    const verifier = () => void api.detecter().then(onDetections);
+    window.addEventListener('focus', verifier);
+    return () => window.removeEventListener('focus', verifier);
+  }, [onDetections]);
+
+  async function faire(action: 'node' | 'installer' | 'connecter' | 'deconnecter') {
+    setErreur('');
+    try {
+      if (action === 'node') await api.preparerClaude('node');
+      else if (action === 'deconnecter') {
+        await api.deconnecterCodex();
+        if (onDetections) onDetections(await api.detecter());
+      } else await api.preparerCodex(action);
+      setAttente(action === 'deconnecter' ? '' : action);
+    } catch (e) {
+      setErreur(messageErreur(e));
+    }
+  }
+
+  if (!det) return null;
+  const fenetre = t('Une fenêtre s’est ouverte : attends la fin, puis reviens ici.');
+  return (
+    <div onClick={(e) => e.stopPropagation()}>
+      <div className="etapes-claude">
+        {!det.codex && !det.node ? (
+          <>
+            <button className="bouton principal" onClick={() => void faire('node')}>
+              {t('Installer Node.js')}
+            </button>
+            <span className="aide">{attente === 'node' ? fenetre : t('Nécessaire pour installer Codex.')}</span>
+          </>
+        ) : !det.codex ? (
+          <>
+            <button className="bouton principal" onClick={() => void faire('installer')}>
+              {t('Installer Codex')}
+            </button>
+            <span className="aide">{attente === 'installer' ? fenetre : t('Paquet officiel d’OpenAI (npm).')}</span>
+          </>
+        ) : det.codexConnexion !== 'chatgpt' ? (
+          <>
+            <button className="bouton principal" onClick={() => void faire('connecter')}>
+              {t('Se connecter')}
+            </button>
+            <span className="aide">
+              {attente === 'connecter'
+                ? t('Connecte-toi dans la fenêtre qui s’est ouverte, puis reviens ici.')
+                : det.codexConnexion === 'cle'
+                  ? t('Codex utilise une clé API (payante) : reconnecte-le avec « Sign in with ChatGPT ».')
+                  : t('Choisis « Sign in with ChatGPT » avec ton compte Plus ou plus.')}
+            </span>
+          </>
+        ) : (
+          <>
+            <button className="bouton" onClick={() => void faire('deconnecter')}>
+              {t('Se déconnecter')}
+            </button>
+            <span className="aide">{t('Prêt : les images passent par ton abonnement.')}</span>
+          </>
+        )}
+        {onDetections && (
+          <button className="lien-texte" onClick={() => void api.detecter().then(onDetections)}>
+            {t('Vérifier')}
+          </button>
+        )}
+      </div>
+      {erreur && <p className="erreur-texte">{erreur}</p>}
+    </div>
+  );
+}
+
 /** Carte d'un service (Blender, Meshy, ElevenLabs…) : cliquer = l'activer ou le désactiver. */
-export function CarteService({ s, reglages, det, onChange }: { s: InfoService; reglages: Reglages; det: Detections | null; onChange: (r: Reglages) => void }) {
+export function CarteService({
+  s,
+  reglages,
+  det,
+  onChange,
+  onDetections,
+}: {
+  s: InfoService;
+  reglages: Reglages;
+  det: Detections | null;
+  onChange: (r: Reglages) => void;
+  onDetections?: (d: Detections) => void;
+}) {
   const etat = reglages.services[s.id];
   const actif = !!etat?.actif && s.connexion !== 'bientot';
   const detecte = s.id === 'blender' ? !!det?.blender : s.id === 'studio' ? !!det?.studio : undefined;
@@ -144,6 +236,17 @@ export function CarteService({ s, reglages, det, onChange }: { s: InfoService; r
       </span>
     ) : (
       <span className="pastille-etat attente">{t('Introuvable')}</span>
+    );
+  else if (s.connexion === 'codex' && actif && det)
+    badge = !det.codex ? (
+      <span className="pastille-etat attente">{t('Pas installé')}</span>
+    ) : det.codexConnexion === 'chatgpt' ? (
+      <span className="pastille-etat travail">
+        <span className="point" />
+        {t('Connecté')}
+      </span>
+    ) : (
+      <span className="pastille-etat attente">{det.codexConnexion === 'cle' ? t('Connecté par clé API') : t('Pas connecté')}</span>
     );
   else if (s.connexion === 'cle' && actif)
     badge = etat?.cleDefinie ? (
@@ -180,6 +283,7 @@ export function CarteService({ s, reglages, det, onChange }: { s: InfoService; r
           supprimer={async () => onChange(await api.reglerService(s.id, { cle: '' }))}
         />
       )}
+      {actif && s.connexion === 'codex' && <EtapesCodex det={det} onDetections={onDetections} />}
       {actif && s.connexion === 'local' && det && (
         <p className="aide" onClick={(e) => e.stopPropagation()}>
           {s.id === 'blender' && det.blender && (
@@ -614,7 +718,7 @@ export function Assistant({ onFini }: { onFini: () => void }) {
                 {etape.categorie === 'ia' && <CarteClaude reglages={r} det={det} onChange={setR} onDetections={setDet} />}
                 {etape.categorie === 'ia' && <CarteNode det={det} onDetections={setDet} />}
                 {servicesDe(etape.categorie).map((s) => (
-                  <CarteService key={s.id} s={s} reglages={r} det={det} onChange={setR} />
+                  <CarteService key={s.id} s={s} reglages={r} det={det} onChange={setR} onDetections={setDet} />
                 ))}
               </div>
             </>

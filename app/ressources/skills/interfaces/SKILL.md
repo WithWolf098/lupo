@@ -80,10 +80,11 @@ L'interface **affiche** et **demande** ; elle ne décide jamais (l'argent affich
 - Obsolètes à ne pas utiliser : `TweenPosition`, `TweenSize`, `Draggable` (→ `UIDragDetector`), `FontSize` (→ `TextSize`).
 
 ## Style : propre, pas « fait par une IA »
-- Une palette courte définie une fois dans `src/client/interface/theme.ts` (fond, surface, texte, texte atténué, une couleur d'accent, succès, danger) et réutilisée partout ; pas de couleurs en dur dispersées.
-- Une seule police (`Font.fromEnum(Enum.Font.GothamBold)` ou `new Font("rbxasset://fonts/families/…")`), deux ou trois tailles seulement.
-- Espacements multiples de 4 : 4, 8, 12, 16, 24. Coins arrondis identiques partout (`UICorner` 8 ou 12).
-- À éviter : lueurs néon, dégradés arc-en-ciel, cartes dans des cartes, ombres partout, emojis à la place d'icônes, texte qui déborde, dix boutons de couleurs différentes.
+- **La direction artistique (DA) du jeu passe avant cette section** (forme + thème + palette, dans tes consignes) : coins, contours, police et couleurs viennent d'elle. Ce qui suit dit comment rester propre à l'intérieur de la DA.
+- Une palette courte tirée de celle de la DA, définie une fois dans `src/client/interface/theme.ts` (fond, surface, texte, texte atténué, une couleur d'accent, succès, danger) et réutilisée partout ; pas de couleurs en dur dispersées.
+- Une seule police (celle que la DA suggère, sinon `Font.fromEnum(Enum.Font.GothamBold)` ou `new Font("rbxasset://fonts/families/…")`), deux ou trois tailles seulement.
+- Espacements multiples de 4 : 4, 8, 12, 16, 24. Coins arrondis identiques partout (le rayon que donne la forme de la DA ; sinon `UICorner` 8 ou 12).
+- À éviter (sauf si la DA le demande, ex. néon pour un thème futuriste) : lueurs néon, dégradés arc-en-ciel, cartes dans des cartes, ombres partout, emojis à la place d'icônes, texte qui déborde, dix boutons de couleurs différentes.
 - Variantes de bouton : principal (accent), secondaire, discret, danger. Chaque bouton a un état survol, appuyé, désactivé et « en cours ».
 - Icônes : images uploadées sur Roblox (bibliothèque Lupo), mêmes dimensions et même style pour toute la série.
 - Le look (fenêtres, boutons 9-slice, icônes) vient toujours de l'éditeur d'images : skill `lupo:images-interface`.

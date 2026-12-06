@@ -1,9 +1,21 @@
 import Choix from './Choix';
 import { useEffect, useState, type ReactNode } from 'react';
-import { DESCRIPTIONS_STYLES_3D, NOMS_STYLES_3D, STYLES_3D, type AssetProjet, type DemandeCreation, type OutilCreation, type OutilsCreation, type Style3D } from '../shared/api';
+import {
+  DESCRIPTIONS_STYLES_3D,
+  NOMS_STYLES_3D,
+  STYLES_3D,
+  type AssetProjet,
+  type DemandeCreation,
+  type OutilCreation,
+  type OutilsCreation,
+  type Recette,
+  type Style3D,
+} from '../shared/api';
+import { NOMS_OUTILS_RECETTE, SUJET, maxVariantes, remplirRecette } from '../shared/recettes';
+import { ConsigneRecette, useRecettes } from './Recettes';
 import { api, messageErreur } from './api';
 import { t } from './i18n';
-import { ICube, IEtincelle, IImage, IMusique, ISon, IX } from './icones';
+import { ICube, IEtincelle, IImage, ILivre, IMusique, ISon, IX } from './icones';
 
 type Service = keyof OutilsCreation;
 
@@ -22,7 +34,7 @@ const OUTILS: Outil[] = [
     nom: 'Miniature',
     aide: 'Vignette du jeu (paysage)',
     icone: <IImage width={16} height={16} />,
-    services: ['openai', 'gemini'],
+    services: ['chatgpt', 'openai', 'gemini'],
     exemple: 'Un loup qui court dans une forêt magique la nuit, des pièces d’or qui volent',
   },
   {
@@ -30,7 +42,7 @@ const OUTILS: Outil[] = [
     nom: 'Icône',
     aide: 'Fond transparent, lisible en petit',
     icone: <IEtincelle width={15} height={15} />,
-    services: ['openai', 'gemini'],
+    services: ['chatgpt', 'openai', 'gemini'],
     exemple: 'Une épée en feu',
   },
   {
@@ -38,7 +50,7 @@ const OUTILS: Outil[] = [
     nom: 'Image',
     aide: 'Interface, texture, décor…',
     icone: <IImage width={16} height={16} />,
-    services: ['openai', 'gemini'],
+    services: ['chatgpt', 'openai', 'gemini'],
     exemple: 'Un panneau de bois pour une boutique, style cartoon',
   },
   {
@@ -72,6 +84,7 @@ const NOMS_SERVICES: Record<Service, string> = {
   elevenlabs: 'ElevenLabs',
   openai: 'OpenAI Images',
   gemini: 'Google Gemini',
+  chatgpt: 'ChatGPT',
   blender: 'Blender',
 };
 
@@ -81,13 +94,15 @@ const AIDES_SERVICES: Record<Service, string> = {
   blender: 'Claude écrit un script, Blender modélise sur ton PC : formes simples, couleurs unies, retouchable (.blend)',
   openai: 'Le meilleur pour les fonds transparents',
   gemini: 'Rapide, bon pour les scènes et décors',
+  chatgpt: 'Avec ton abonnement ChatGPT : rien à payer par image, mais plus lent (1 à quelques minutes)',
   elevenlabs: 'Sons et musiques',
 };
 
-/** IA prise quand l'utilisateur n'a rien choisi (même règle que Lupo côté main). */
+/** IA prise quand l'utilisateur n'a rien choisi (même règle que Lupo côté main : l'abonnement ChatGPT d'abord). */
 function serviceParDefaut(outil: OutilCreation, dispo: OutilsCreation | null, transparent: boolean): Service {
   if (outil === 'modele') return dispo?.meshy || !dispo?.blender ? 'meshy' : 'blender';
   if (outil === 'bruitage' || outil === 'musique') return 'elevenlabs';
+  if (dispo?.chatgpt) return 'chatgpt';
   return (outil === 'icone' || transparent) && dispo?.openai ? 'openai' : dispo?.gemini ? 'gemini' : 'openai';
 }
 
@@ -104,18 +119,20 @@ function imagesDuProjet(assets: AssetProjet[] | null): { nom: string; fichier: s
 
 /**
  * Fenêtre du bouton « Créer » : l'utilisateur fabrique lui-même un asset avec ses clés (Meshy, ElevenLabs, OpenAI, Gemini).
- * `depart` = « Nouvelle version » d'un asset (demande précédente pré-remplie).
+ * `depart` = « Nouvelle version » d'un asset (demande précédente pré-remplie) ; `recetteDepart` = « Utiliser » une recette.
  */
 export function FenetreCreer({
   projet,
   assets,
   depart,
+  recetteDepart,
   onFermer,
   onCree,
 }: {
   projet: string;
   assets: AssetProjet[] | null;
   depart?: DemandeCreation;
+  recetteDepart?: Recette;
   onFermer: () => void;
   onCree: (id: string) => void;
 }) {
@@ -137,12 +154,36 @@ export function FenetreCreer({
   const [styleProjet, setStyleProjet] = useState<Style3D | null>(null);
   const [envoi, setEnvoi] = useState(false);
   const [erreur, setErreur] = useState('');
+  // Recette choisie : seul le sujet s'écrit, la consigne vient de la recette.
+  const recettes = useRecettes();
+  const [recette, setRecette] = useState<Recette | null>(null);
+  const [sujet, setSujet] = useState('');
+  const [variantes, setVariantes] = useState(depart?.variantes ?? 1);
+
+  function appliquerRecette(r: Recette | null) {
+    setRecette(r);
+    if (!r) return;
+    setOutil(r.outil);
+    setService(r.service ?? '');
+    setSource3D('texte');
+    const g = r.reglages;
+    if (g.format) setFormat(g.format);
+    if (g.transparent !== undefined) setTransparent(g.transparent);
+    if (g.style) setStyle3d(g.style);
+    if (g.textures !== undefined) setTextures(g.textures);
+    if (g.polygones) setPolygones(g.polygones);
+    if (g.duree) setDuree(String(g.duree));
+    if (g.instrumental !== undefined) setInstrumental(g.instrumental);
+  }
+  useEffect(() => {
+    if (recetteDepart) appliquerRecette(recetteDepart);
+  }, [recetteDepart]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     void api
       .outilsCreation()
       .then(setDispo)
-      .catch(() => setDispo({ meshy: false, elevenlabs: false, openai: false, gemini: false, blender: false }));
+      .catch(() => setDispo({ meshy: false, elevenlabs: false, openai: false, gemini: false, chatgpt: false, blender: false }));
   }, []);
   useEffect(() => {
     void api
@@ -165,21 +206,31 @@ export function FenetreCreer({
   const choisi: Service = service && o.services.includes(service) && (!dispo || dispo[service]) ? service : serviceParDefaut(outil, dispo, transparent);
   const parBlender = outil === 'modele' && choisi === 'blender';
   const depuisImage = outil === 'modele' && source3D === 'image' && !parBlender;
-  const pret = possible && !envoi && (depuisImage ? !!image : description.trim().length > 0);
+  const avecSujet = !!recette && recette.prompt.includes(SUJET);
+  const consigne = recette ? remplirRecette(recette.prompt, sujet) : description.trim();
+  const pret = possible && !envoi && (depuisImage ? !!image : recette ? !avecSujet || sujet.trim().length > 0 : description.trim().length > 0);
+  const maxV = maxVariantes(choisi as DemandeCreation['service']);
+  const nbVariantes = depuisImage ? 1 : Math.min(variantes, maxV);
   const nouvelleVersion = !!depart?.asset;
+  // Recettes utilisables ici (une « Nouvelle version » garde le même type d'asset).
+  const recettesPossibles = (recettes ?? []).filter((r) => !nouvelleVersion || r.outil === outil);
   const styleChoisi: Style3D = style3d ?? styleProjet ?? 'studs';
   const raisonIndispo = (s: Service) =>
     s === 'blender'
       ? t('Blender introuvable : installe-le ou indique son chemin dans Réglages → Système')
-      : t('Active {services} avec ta clé dans Réglages → Services', { services: NOMS_SERVICES[s] });
+      : s === 'chatgpt'
+        ? t('Active ChatGPT (abonnement) dans Réglages → Services')
+        : t('Active {services} avec ta clé dans Réglages → Services', { services: NOMS_SERVICES[s] });
 
   async function creer() {
     setEnvoi(true);
     setErreur('');
     const d: DemandeCreation = {
       outil,
-      nom: nom.trim() || description.trim().split(/\s+/).slice(0, 4).join(' ') || o.nom,
-      description: description.trim(),
+      nom: nom.trim() || (recette ? sujet : description).trim().split(/\s+/).slice(0, 4).join(' ') || recette?.nom || o.nom,
+      description: consigne,
+      ...(recette ? { recette: recette.id } : {}),
+      ...(nbVariantes > 1 ? { variantes: nbVariantes } : {}),
       ...(depart?.asset ? { asset: depart.asset } : {}),
       ...(estImage || outil === 'modele' ? { service: choisi as DemandeCreation['service'] } : {}),
       ...(outil === 'image' ? { format, transparent } : {}),
@@ -215,7 +266,10 @@ export function FenetreCreer({
                   key={x.id}
                   className={`creer-outil ${outil === x.id ? 'actif' : ''} ${ok ? '' : 'indispo'}`}
                   disabled={nouvelleVersion && x.id !== outil}
-                  onClick={() => setOutil(x.id)}
+                  onClick={() => {
+                    setOutil(x.id);
+                    if (recette && recette.outil !== x.id) setRecette(null);
+                  }}
                 >
                   <span className="creer-outil-icone">{x.icone}</span>
                   <span className="creer-outil-texte">
@@ -235,6 +289,21 @@ export function FenetreCreer({
               </p>
             ) : (
               <>
+                {recettesPossibles.length > 0 && (
+                  <label className="champ">
+                    <span>
+                      <ILivre width={12} height={12} /> {t('Recette')}
+                    </span>
+                    <Choix value={recette?.id ?? ''} onChange={(e) => appliquerRecette(recettesPossibles.find((r) => r.id === e.target.value) ?? null)}>
+                      <option value="">{t('Aucune : j’écris ma consigne')}</option>
+                      {recettesPossibles.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.nom} · {t(NOMS_OUTILS_RECETTE[r.outil])}
+                        </option>
+                      ))}
+                    </Choix>
+                  </label>
+                )}
                 <label className="champ">
                   <span>{t('Nom')}</span>
                   <input
@@ -325,6 +394,35 @@ export function FenetreCreer({
                       ))}
                     </Choix>
                   </label>
+                ) : recette ? (
+                  <div className="champ">
+                    {avecSujet && (
+                      <label className="champ">
+                        <span>{t('Sujet')}</span>
+                        <input
+                          type="text"
+                          autoFocus
+                          value={sujet}
+                          placeholder={t('Ex. : une épée en feu')}
+                          onChange={(e) => setSujet(e.target.value)}
+                          maxLength={300}
+                        />
+                      </label>
+                    )}
+                    <p className="consigne-recette" title={t('Consigne de la recette « {nom} »', { nom: recette.nom })}>
+                      {sujet.trim() || !avecSujet ? consigne : <ConsigneRecette prompt={recette.prompt} />}
+                    </p>
+                    <button
+                      className="lien-discret"
+                      onClick={() => {
+                        setDescription(consigne);
+                        setRecette(null);
+                      }}
+                      title={t('Reprend la consigne de la recette dans la description, pour la changer')}
+                    >
+                      {t('Modifier la consigne')}
+                    </button>
+                  </div>
                 ) : (
                   <label className="champ">
                     <span>
@@ -384,6 +482,32 @@ export function FenetreCreer({
                       />
                     </label>
                   )}
+                  {!depuisImage && (
+                    <div className="champ petit">
+                      <span title={t('Lupo écrit d’autres versions de ta consigne et les lance ensemble : tu choisis la meilleure')}>{t('Comparer')}</span>
+                      <div className="pilules-choix" role="radiogroup">
+                        {[1, 2, 3].map((n) => (
+                          <button
+                            key={n}
+                            role="radio"
+                            aria-checked={nbVariantes === n}
+                            className={nbVariantes === n ? 'actif' : ''}
+                            disabled={n > maxV}
+                            title={
+                              n > maxV
+                                ? t('{n} au plus avec {service} (lent ou lourd)', { n: maxV, service: NOMS_SERVICES[choisi] })
+                                : n === 1
+                                  ? t('Une seule version')
+                                  : t('{n} versions côte à côte', { n })
+                            }
+                            onClick={() => setVariantes(n)}
+                          >
+                            {n === 1 ? t('Non') : `×${n}`}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                   {outil === 'musique' && (
                     <label className="case">
                       <input type="checkbox" checked={instrumental} onChange={(e) => setInstrumental(e.target.checked)} /> {t('Sans paroles')}
@@ -394,7 +518,11 @@ export function FenetreCreer({
                 <p className="aide">
                   {parBlender
                     ? t('Claude écrit le script (ta connexion Claude), Blender modélise sur ton PC (environ 1 minute).')
-                    : `${t('Payant : utilise tes crédits')} ${NOMS_SERVICES[choisi]}${outil === 'modele' ? ` ${t('(1 à 5 minutes)')}` : ''}.`}{' '}
+                    : choisi === 'chatgpt'
+                      ? t('Compris dans ton abonnement ChatGPT (1 à quelques minutes).')
+                      : `${t('Payant : utilise tes crédits')} ${NOMS_SERVICES[choisi]}${outil === 'modele' ? ` ${t('(1 à 5 minutes)')}` : ''}.`}{' '}
+                  {nbVariantes > 1 &&
+                    `${t('Lupo écrit {n} versions de ta consigne et les lance côte à côte (coût × {n}) : tu choisis la meilleure dans l’asset.', { n: nbVariantes })} `}
                   {t('Le résultat arrive dans les Assets, déjà validé : rien ne part sur Roblox avant que tu cliques « Publier ».')}
                 </p>
               </>

@@ -53,6 +53,8 @@ export const EN_IMAGES: Record<string, string> = {
   'Créer une image avec une IA (OpenAI ou Gemini) et l’ajouter en calque': 'Create an image with an AI (OpenAI or Gemini) and add it as a layer',
   Générer: 'Generate',
   'Création de l’image par l’IA (jusqu’à une minute)…': 'The AI is creating the image (up to a minute)…',
+  'Reprendre le dernier prompt envoyé': 'Reuse the last prompt sent',
+  'Prompt amélioré par Lupo, envoyé à la dernière génération (clic : le reprendre ici) :': 'Prompt improved by Lupo, sent with the last generation (click to reuse it here):',
   'Aucune IA d’images n’est branchée : active OpenAI Images ou Google Gemini dans Réglages → Services.':
     'No image AI is connected: turn on OpenAI Images or Google Gemini in Settings → Services.',
   'Décris l’image : « une pioche en or style cartoon, vue de face »': 'Describe the image: “a cartoon gold pickaxe, front view”',

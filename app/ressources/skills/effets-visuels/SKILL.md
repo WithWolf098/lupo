@@ -80,7 +80,7 @@ export function jouer(nom: string, ou: CFrame | BasePart, duree = 3): Instance |
 - `Size` et `Transparency` en **courbe** (grandit vite puis s'efface) plutôt que constants. `Drag` pour que ça ralentisse naturellement.
 - `LightEmission = 1` : lumineux, s'additionne (feu, magie, énergie) ; `0` : matière (fumée, poussière, terre). `LightInfluence = 0` : ignore l'éclairage de la scène (effets magiques visibles la nuit).
 - `ZOffset` : passer devant / derrière sans changer la taille. `FlipbookLayout` + `FlipbookMode` : animer une planche d'images (explosion dessinée).
-- Couleurs : 2–3 couleurs proches par effet (`ColorSequence`), cohérentes avec le style du jeu. Un effet = une lecture claire en moins d'une demi-seconde.
+- Couleurs : 2–3 couleurs proches par effet (`ColorSequence`), cohérentes avec la direction artistique du jeu (sa palette et son thème, dans tes consignes). Un effet = une lecture claire en moins d'une demi-seconde.
 - Lumière : `PointLight` brève (attribut `Fondu` en secondes : le module `Effets` fait retomber Brightness) sur un gros impact — très efficace, pas chère si elle ne dure pas.
 - **Highlight** (contour d'un objet / personnage) : pour un ciblage ou un objet ramassable. Nombre limité à l'écran en même temps (≈ 31) : le réutiliser, ne pas en mettre un par objet de la map.
 - Retour d'action (« juice ») : effet + son + petit tremblement de caméra + chiffre de dégât qui saute ; le tout bref. Secousse, hit-stop, flash et pop : module prêt du skill lupo:ressenti-de-jeu (`impact("moyen", cible)`).

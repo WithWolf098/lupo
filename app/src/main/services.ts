@@ -19,6 +19,9 @@ export const VARIABLES_ENV: Partial<Record<IdService, string>> = {
   geminiVideo: 'GEMINI_VIDEO_API_KEY',
 };
 
+/** Variable donnée aux agents quand le service « ChatGPT (abonnement) » est actif (pas de clé : Codex a sa connexion). */
+export const VARIABLE_CHATGPT = 'LUPO_CHATGPT_IMAGES';
+
 const execFileP = promisify(execFile);
 
 function sousDossiers(dossier: string): string[] {

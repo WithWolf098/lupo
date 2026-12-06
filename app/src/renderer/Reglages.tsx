@@ -13,6 +13,7 @@ import {
   type TexteTout,
 } from '../shared/api';
 import { sansAccents } from '../shared/texte';
+import type { BilanRoutage } from '../shared/routage';
 import { api, messageErreur } from './api';
 import { CarteClaude, CarteNode, CarteService } from './Assistant';
 import { MODES } from './Chat';
@@ -21,6 +22,8 @@ import {
   ICle,
   ICloche,
   IClavier,
+  ICorbeille,
+  ICrayon,
   ICube,
   IDisque,
   IDossier,
@@ -40,6 +43,7 @@ import {
   IX,
 } from './icones';
 import { definirPrefs } from './prefs';
+import { FenetreSkill } from './SkillsPerso';
 import { notifierBureau } from './notifier';
 import { dispositionOrigine } from './disposition';
 import { t, tn } from './i18n';
@@ -112,6 +116,51 @@ function Ligne({ titre, aide, icone: I, children }: { titre: string; aide: React
       </span>
       {children}
     </div>
+  );
+}
+
+/** Choix automatique du modèle et de l'effort (voie rapide / agent complet) + bilan des 30 derniers jours. */
+function ChoixAutomatique({ p, regler, parCle }: { p: Preferences; regler: (m: Partial<Preferences>) => void; parCle: boolean }) {
+  const [bilan, setBilan] = useState<BilanRoutage | null>(null);
+  useEffect(() => {
+    void api
+      .bilanRoutage(30)
+      .then(setBilan)
+      .catch(() => {});
+  }, []);
+  return (
+    <section className="section-reglages">
+      <h3>{t('Choix automatique')}</h3>
+      <div className="liste-reglages">
+        <Ligne
+          titre="Réponses rapides et effort automatique"
+          aide="Une question générale reçoit une réponse rapide d’un modèle léger, sans outils (l’agent la reçoit avec ton message suivant). Le reste part à l’agent, avec un effort adapté au message. Dans le doute : l’agent complet. Le modèle de l’agent ne change jamais (pas de cache perdu)."
+        >
+          <input type="checkbox" className="interrupteur" checked={p.routageAuto} onChange={(e) => regler({ routageAuto: e.target.checked })} />
+        </Ligne>
+        {p.routageAuto && (
+          <Ligne titre="Modèle des réponses rapides" aide="Sonnet répond mieux ; Haiku est plus rapide et coûte moins.">
+            <Choix value={p.voieLegere} onChange={(e) => regler({ voieLegere: e.target.value === 'haiku' ? 'haiku' : 'sonnet' })}>
+              <option value="sonnet">Sonnet 5.5</option>
+              <option value="haiku">Haiku 5.5</option>
+            </Choix>
+          </Ligne>
+        )}
+      </div>
+      {bilan && bilan.total > 0 && (
+        <p className="aide">
+          {t('30 derniers jours : {rapides} réponses rapides, {agent} messages à l’agent ({haut} en effort élevé, {bas} en effort faible), {esc} passés à l’agent par la voie rapide, {corr} corrigés par toi.', {
+            rapides: bilan.rapides,
+            agent: bilan.agent,
+            haut: bilan.effortHaut,
+            bas: bilan.effortBas,
+            esc: bilan.escalades,
+            corr: bilan.corrections,
+          })}
+          {parCle && bilan.coutUsd > 0 ? ` ${t('Coût du choix automatique : {c} $.', { c: bilan.coutUsd.toFixed(3) })}` : ''}
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -733,6 +782,9 @@ function GroupeRoblox({ r, onChange }: { r: R; onChange: (r: R) => void }) {
 
 /** Skills de Lupo : un interrupteur par skill. */
 function Skills({ r, onChange }: { r: R; onChange: (r: R) => void }) {
+  const [ouvert, setOuvert] = useState<string | null>(null);
+  const [aSupprimer, setASupprimer] = useState<string | null>(null);
+  useEffect(() => api.surSkills(() => void api.lireReglages().then(onChange)), [onChange]);
   if (!r.skills.length) return null;
   const actifs = r.skills.filter((s) => s.actif).length;
   return (
@@ -743,17 +795,56 @@ function Skills({ r, onChange }: { r: R; onChange: (r: R) => void }) {
       <div className="rg-bloc">
         <div className="liste-skills">
           {r.skills.map((s) => (
-            <label key={s.id} className={`skill ${s.actif ? 'actif' : ''}`}>
+            <label key={s.id} className={`skill ${s.actif ? 'actif' : ''}`} onMouseLeave={() => aSupprimer === s.id && setASupprimer(null)}>
               <span className="skill-texte">
-                <strong>{s.titre}</strong>
+                <strong>
+                  {s.titre}
+                  {s.perso && (
+                    <span className="badge-perso" title={t('Écrit pour toi depuis une recette (Assets → Recettes). Reste sur ce PC.')}>
+                      {t('perso')}
+                    </span>
+                  )}
+                </strong>
                 <span className="aide">{s.resume}</span>
               </span>
+              {s.perso && (
+                <span className="skill-actions">
+                  <button
+                    className="bouton"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setOuvert(s.id);
+                    }}
+                    title={t('Relire ou modifier le skill')}
+                    aria-label={t('Modifier')}
+                  >
+                    <ICrayon width={11} height={11} />
+                  </button>
+                  <button
+                    className={`bouton ${aSupprimer === s.id ? 'danger' : ''}`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      if (aSupprimer !== s.id) return setASupprimer(s.id);
+                      setASupprimer(null);
+                      void api.supprimerSkillPerso(s.id).then(onChange);
+                    }}
+                    title={t('Supprime le skill (la recette reste)')}
+                    aria-label={t('Supprimer')}
+                  >
+                    <ICorbeille width={11} height={11} /> {aSupprimer === s.id && t('Confirmer')}
+                  </button>
+                </span>
+              )}
               <input type="checkbox" className="interrupteur" checked={s.actif} onChange={(e) => void api.reglerSkill(s.id, e.target.checked).then(onChange)} />
             </label>
           ))}
         </div>
-        <p className="aide">{t('Des fiches de savoir-faire que les agents lisent quand le sujet arrive. Les changements valent pour les nouveaux agents.')}</p>
+        <p className="aide">
+          {t('Des fiches de savoir-faire que les agents lisent quand le sujet arrive. Les changements valent pour les nouveaux agents.')}{' '}
+          {t('Les skills « perso » viennent de tes recettes (Assets → Recettes → En faire un skill).')}
+        </p>
       </div>
+      {ouvert && <FenetreSkill skill={ouvert} onFermer={() => setOuvert(null)} />}
     </section>
   );
 }
@@ -1083,6 +1174,8 @@ export function Reglages({
             </Ligne>
           </div>
         </section>
+
+        <ChoixAutomatique p={p} regler={regler} parCle={r.auth === 'cle'} />
       </>
     ),
     consignes: (
@@ -1105,11 +1198,22 @@ export function Reglages({
             <h3>{t(titre)}</h3>
             <div className="grille-services">
               {SERVICES.filter((s) => s.categorie === c).map((s) => (
-                <CarteService key={s.id} s={s} reglages={r} det={det} onChange={setR} />
+                <CarteService key={s.id} s={s} reglages={r} det={det} onChange={setR} onDetections={setDet} />
               ))}
             </div>
           </section>
         ))}
+        <section className="section-reglages">
+          <h3>{t('Images, 3D et sons')}</h3>
+          <div className="liste-reglages">
+            <Ligne
+              titre="Améliorer les prompts"
+              aide="Avant l’envoi à ChatGPT, OpenAI, Gemini, Meshy ou ElevenLabs, Lupo réécrit la demande (anglais, direction artistique du jeu, cadrage). Le prompt envoyé est visible dans l’onglet Assets."
+            >
+              <input type="checkbox" className="interrupteur" checked={p.ameliorerPrompts} onChange={(e) => regler({ ameliorerPrompts: e.target.checked })} />
+            </Ligne>
+          </div>
+        </section>
       </>
     ),
     roblox: (
@@ -1159,7 +1263,6 @@ export function Reglages({
             </Ligne>
           </div>
         </section>
-
       </>
     ),
     stockage: (

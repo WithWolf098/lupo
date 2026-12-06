@@ -95,6 +95,8 @@ export const EN_GESTION: Record<string, string> = {
   Quand: 'When',
   Consigne: 'Instruction',
   'Ta remarque': 'Your note',
+  'Prompt envoyé': 'Prompt sent',
+  'La consigne réécrite par Lupo (anglais, direction artistique du jeu) avant l’envoi au service': 'The instruction rewritten by Lupo (English, the game’s art direction) before it was sent to the service',
   Révisions: 'Revisions',
   courante: 'current',
   'Restauration…': 'Restoring…',

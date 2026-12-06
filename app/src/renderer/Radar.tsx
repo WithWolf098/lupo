@@ -1100,6 +1100,10 @@ function Bots({ l }: { l: LigneRadar }) {
   );
 }
 
+/** Fin des demandes « Surfer la vague » : la DA proposée d'après le jeu qui monte (outil choisir_da). */
+const PHRASE_DA_VAGUE =
+  'Quand tu commenceras le visuel (map, interfaces, modèles), propose-moi une direction artistique proche de ce qui plaît dans ce jeu (choisir_da avec une proposition : forme, thème, couleurs) ; je validerai ou changerai.';
+
 /** Demande envoyée à l'agent pour ce jeu (skill analyser-idee + outil marche_roblox). */
 function demandeVague(j: LigneRadar): string {
   const chiffres = [
@@ -1114,7 +1118,7 @@ function demandeVague(j: LigneRadar): string {
   return t(
     'Charge lupo:analyser-idee. Le radar de Lupo a repéré « {nom} » (id {id} : {chiffres}). Analyse cette tendance avec marche_roblox (phase, concurrents, part du n°1), comprends pourquoi les joueurs l’aiment avec videos_youtube (vidéos du jeu : commentaires, et regarder la plus parlante), fais la fiche idée, puis propose-moi un plan pour sortir vite une version qui a une vraie différence.',
     { nom: j.nom, id: j.id, chiffres: chiffres.join(', ') },
-  );
+  ) + ` ${t(PHRASE_DA_VAGUE)}`;
 }
 
 /** Demande envoyée à l'agent pour un thème : ses chiffres et ses jeux phares. */
@@ -1145,7 +1149,7 @@ function demandeTheme(cle: string, th: ThemeTendance | undefined, jeux: LigneRad
   return t(
     'Charge lupo:analyser-idee. Le radar de Lupo a repéré le thème « {mot} » ({chiffres}). Jeux phares : {jeux}. Analyse ce thème avec marche_roblox (chercher avec ces mots, phase, concurrents, part du n°1), comprends pourquoi les joueurs aiment ces jeux avec videos_youtube (vidéos du thème : commentaires, et regarder la plus parlante), fais la fiche idée, puis propose-moi un plan pour sortir vite un jeu de ce thème qui a une vraie différence.',
     { mot: cle, chiffres: chiffres.join(', '), jeux: phares || '—' },
-  );
+  ) + ` ${t(PHRASE_DA_VAGUE)}`;
 }
 
 /** « Faire un plan pour surfer la vague » : choisir le projet (ou en créer un), un agent reçoit la demande. */

@@ -4,10 +4,12 @@ import { moduleNpm } from './chemins';
 import type { Query, SDKMessage, SDKUserMessage, PermissionResult, PermissionUpdate } from '@anthropic-ai/claude-agent-sdk' with { 'resolution-mode': 'import' };
 import * as fs from 'fs';
 import * as path from 'path';
-import { CONSIGNE_FICHE, GENRES_JEU, NOMS_STYLES_3D, STYLES_3D, VUES_ANIMATION, type ChoixStyle3D, type OptionStyle3D, type Style3D, type EvenementClaude, type GenreJeu, type ImageJointe, type Langue, type ModeExemple, type ModePermission, type ServeurMcp, type OptionsPlancheAnimation, type Question, type ReponsePermission, type ResultatPlancheAnimation, type TypeAssetProjet, type TypeInspiration } from '../shared/api';
+import { CONSIGNE_FICHE, GENRES_JEU, NOMS_STYLES_3D, STYLES_3D, VUES_ANIMATION, type ChoixStyle3D, type DaJeu, type DemandeCreation, type OptionStyle3D, type PropositionDa, type Style3D, type EvenementClaude, type GenreJeu, type ImageJointe, type Langue, type ModeExemple, type ModePermission, type ServeurMcp, type OptionsPlancheAnimation, type Question, type ReponsePermission, type ResultatPlancheAnimation, type TypeAssetProjet, type TypeInspiration } from '../shared/api';
 import type { ExempleAgent } from './ipcInspirations';
-import { REGLES_COMPLETES, consigneStyle } from './styles3d';
-import { type ClesGeneration, type Resultat, clesDepuisEnv, genererImage, genererModele, genererSon } from './generateurs';
+import { REGLES_COMPLETES } from './styles3d';
+import { consigneDa, daComplete, refusDa, texteDa } from './da';
+import { type ClesGeneration, type Resultat, type ServiceImage, NOMS_SERVICES_IMAGE, clesDepuisEnv, genererImage, genererModele, genererSon } from './generateurs';
+import { consignesRecettes, texteListeRecettes, utiliserRecette } from './recettes';
 import type { DemandeValidation } from './assets';
 import { type OptionsCapture, type ResultatCapture, VUES } from './captureStudio';
 import type { OptionsArbre, OptionsLogs, OptionsPlaytest, OptionsVerifMap } from './outilsStudio';
@@ -49,7 +51,10 @@ const OUTIL_VERIF_MAP = 'mcp__logiciel__studio_verifier_map';
 const OUTIL_VALIDER = 'mcp__logiciel__demander_validation';
 const OUTIL_EXEMPLES = 'mcp__logiciel__chercher_exemples';
 const OUTIL_GENRE = 'mcp__logiciel__definir_genre';
-const OUTIL_STYLE = 'mcp__logiciel__definir_style';
+const OUTIL_DA = 'mcp__logiciel__choisir_da';
+const OUTIL_DA_NOTER = 'mcp__logiciel__definir_da';
+/** studio_code qui construit la map (pièces, modèles, terrain) : refusé tant que la DA n'est pas choisie. */
+const CONSTRUIT_MAP = /Instance\.new\s*\(\s*["'](Part|WedgePart|CornerWedgePart|TrussPart|MeshPart|Model|SpawnLocation|Seat)["']|Terrain\s*:\s*Fill/;
 const OUTIL_RETENIR = 'mcp__logiciel__retenir';
 const OUTIL_OUBLIER = 'mcp__logiciel__oublier';
 
@@ -71,19 +76,37 @@ const SOUS_AGENTS_LECTURE = {
   },
 };
 
+/** Demande « Créer » équivalente à un appel de generer_image (« Nouvelle version », « Garder la recette »). */
+function demandeImageAgent(a: { nom: string; description: string; format?: string; transparent?: boolean; usage?: string; service?: ServiceImage }): DemandeCreation {
+  const outil = a.usage === 'icone' ? 'icone' : a.usage === 'miniature' || a.format === 'miniature' ? 'miniature' : 'image';
+  const format = a.format === 'paysage' || a.format === 'portrait' ? a.format : 'carre';
+  return { outil, nom: a.nom, description: a.description, ...(a.service ? { service: a.service } : {}), ...(outil === 'image' ? { format, transparent: !!a.transparent } : {}) };
+}
+
 /** Consignes sur les outils de génération, selon les services activés. */
 function consignesGeneration(c: ClesGeneration): string {
   const l: string[] = [];
   if (c.meshy) l.push(`- ${OUTIL_MODELE} (Meshy) : modèle 3D à partir d'une description en anglais ou d'une image → Modeles/<nom>.glb. Prend 1 à 5 minutes et coûte des crédits : décris précisément (style « low poly, stylized, game asset » pour Roblox). Montre ensuite le résultat avec ${OUTIL_MONTRER}.`);
   if (c.elevenlabs) l.push(`- ${OUTIL_SON} (ElevenLabs) : effet sonore, musique ou voix → Sons/ ou Musiques/ en .mp3. Décris le son en anglais (plus précis).`);
-  if (c.openai || c.gemini) {
+  const servicesImage = [c.chatgpt && 'chatgpt', c.openai && 'openai', c.gemini && 'gemini'].filter(Boolean) as ServiceImage[];
+  if (servicesImage.length) {
     l.push(
-      `- ${OUTIL_IMAGE} (${[c.openai && 'OpenAI', c.gemini && 'Gemini'].filter(Boolean).join(', ')}) : icônes, images d'interface, textures, miniatures → Images/<nom>.png. Tu vois le résultat. Pour plusieurs versions, demande nombre > 1 puis fais choisir avec ${OUTIL_CHOIX}. Miniature du jeu (page d'accueil ou page du jeu Roblox) : format=miniature (16:9, 1920×1080 ; plus petit, Roblox ne la garde pas).`,
+      `- ${OUTIL_IMAGE} (${servicesImage.map((s) => NOMS_SERVICES_IMAGE[s]).join(', ')}) : icônes, images d'interface, textures, miniatures → Images/<nom>.png. Tu vois le résultat. Pour plusieurs versions, demande nombre > 1 puis fais choisir avec ${OUTIL_CHOIX}. Miniature du jeu (page d'accueil ou page du jeu Roblox) : format=miniature (16:9, 1920×1080 ; plus petit, Roblox ne la garde pas).`,
     );
-    if (c.openai && c.gemini)
+    if (c.chatgpt)
       l.push(
-        `  Deux services d'images sont branchés : AVANT la première image d'une demande, demande à l'utilisateur lequel utiliser avec AskUserQuestion (une seule question ; options « OpenAI (ChatGPT Images) » : texte lisible dans l'image, vrai fond transparent, et « Google Gemini » : peut partir d'une image existante (reference), formats 16:9 natifs ; mets « (Recommandé) » sur celui qui convient le mieux à cette image). Puis passe service=<choix> à ${OUTIL_IMAGE} et garde ce choix pour la suite de la conversation, sauf s'il en demande un autre. Ne pose pas la question s'il a déjà nommé un service, ni pour une nouvelle révision (Refaire) du même asset.`,
+        `  service=chatgpt : compris dans l'abonnement ChatGPT de l'utilisateur (rien à payer par image), mais lent (1 à quelques minutes par image) : préviens-le d'une phrase avant de lancer, et ne demande pas plus de versions que nécessaire (chaque image use son quota). Peut partir d'une image existante (reference).`,
       );
+    if (servicesImage.length > 1) {
+      const options: Record<ServiceImage, string> = {
+        chatgpt: '« ChatGPT (abonnement) » : rien à payer par image, peut partir d’une image existante, plus lent',
+        openai: '« OpenAI (clé API) » : rapide, texte lisible dans l’image, vrai fond transparent (les autres sont détourés par Lupo), payant à l’image',
+        gemini: '« Google Gemini » : rapide, peut partir d’une image existante (reference), formats 16:9 natifs, payant à l’image',
+      };
+      l.push(
+        `  Plusieurs services d'images sont branchés : AVANT la première image d'une demande, demande à l'utilisateur lequel utiliser avec AskUserQuestion (une seule question ; options ${servicesImage.map((s) => options[s]).join(', ')} ; mets « (Recommandé) » sur celui qui convient le mieux à cette image). Puis passe service=<choix> à ${OUTIL_IMAGE} et garde ce choix pour la suite de la conversation, sauf s'il en demande un autre. Ne pose pas la question s'il a déjà nommé un service, ni pour une nouvelle révision (Refaire) du même asset.`,
+      );
+    }
   }
   if (!l.length) return '';
   return `\nOutils de génération branchés (payants : un seul essai à la fois, et seulement quand l'utilisateur le veut) :\n${l.join('\n')}\nN'appelle pas ces API toi-même avec les clés : utilise ces outils. Option bibliotheque=true pour ranger aussi le fichier dans la bibliothèque partagée. Chaque résultat devient un asset de l'onglet Assets (brouillon) : pour une nouvelle version après « Refaire », relance l'outil avec asset=<id>.`;
@@ -128,7 +151,7 @@ Quand tu proposes plusieurs versions visuelles (icônes, images, rendus de modè
 Modèles 3D : si la variable d'environnement BLENDER_EXE existe, Blender est installé sur ce PC. Lance-le sans fenêtre (option -b, avec --python script.py ou --python-expr) pour créer, modifier ou exporter des modèles, et enregistre les .blend dans le projet (dossier Modeles/). Charge le skill lupo:modelisation-blender AVANT d'écrire un script qui crée ou modifie un modèle (brief, budgets, contrôle verifier_modele.py et planche de rendus à regarder avant de montrer). Puis montre le résultat avec l'outil ${OUTIL_MONTRER} : l'aperçu 3D s'ouvre dans le logiciel et se met à jour tout seul à chaque enregistrement du fichier, et le modèle entre aussi dans l'onglet Assets (brouillon). Quand tu exportes un FBX avec des textures, EMBARQUE-les (path_mode='COPY', embed_textures=True), sinon elles manquent dans l'onglet Assets et sur Roblox. Si le MCP Blender est connecté (Blender ouvert avec sa fenêtre), tu peux aussi l'utiliser.
 Animations de personnage (.anim.json, skill animations-personnage) : ${OUTIL_MONTRER} les montre à l'utilisateur mais ne te renvoie aucune image ; pour les voir toi-même, utilise ${OUTIL_VOIR_ANIM} (planche d'images + mesures), et vérifie avant de dire que c'est fini.
 Interfaces (choix de l'utilisateur) : toute interface (menu, boutique, HUD, fenêtre, liste qui défile, icônes) se DESSINE dans l'éditeur d'images avec ${OUTIL_RETOUCHE}, puis devient un écran Roblox avec mcp__logiciel__image_vers_ecran (skill lupo:images-interface, à charger d'abord). N'écris jamais l'apparence en code (pas de .model.json écrit à la main ou par un script, pas de cadres créés en TypeScript, pas de React sauf demande) : le code ne fait que brancher l'écran dessiné.
-Inspirations (OBLIGATOIRE) : AVANT de créer une interface ou un modèle 3D, appelle ${OUTIL_EXEMPLES} (type « interface » ou « modele3d », « objet » = ce que tu vas créer). L'utilisateur choisit un de ses exemples (copier, modifier, réutiliser la base) ou « aucun » ; suis exactement son choix, et regarde l'image de l'exemple (Read) avant de commencer. Les outils de création (nouvelle toile de ${OUTIL_RETOUCHE}, image_vers_ecran, generer_modele, Blender, demander_validation d'un nouvel asset) refusent tant que ce n'est pas fait.
+Inspirations (OBLIGATOIRE) : AVANT de créer une interface ou un modèle 3D (et après la direction artistique, voir plus bas), appelle ${OUTIL_EXEMPLES} (type « interface » ou « modele3d », « objet » = ce que tu vas créer). L'utilisateur choisit un de ses exemples (copier, modifier, réutiliser la base) ou « aucun » ; suis exactement son choix, et regarde l'image de l'exemple (Read) avant de commencer. Les outils de création (nouvelle toile de ${OUTIL_RETOUCHE}, image_vers_ecran, generer_modele, Blender, demander_validation d'un nouvel asset) refusent tant que ce n'est pas fait.
 Séries de visuels (plusieurs icônes, pioches, cartes, objets du même genre) : fais-en d'abord UNE SEULE, montre-la et fais-la valider (demander_validation pour une image, sinon montre-la et attends l'avis). Seulement après « Accepter », fais les autres dans exactement le même style (même document repris, mêmes réglages), et ne redemande pas une validation par élément : une seule pour la série finie. Si l'utilisateur dit « Refaire » sur le modèle, corrige ce modèle avant de passer aux autres.
 Aperçus avant Studio (skill lupo:apercus) : écrans d'interface en .model.json (vus avec ${OUTIL_VOIR_ECRAN} sur téléphone / tablette / ordinateur), effets visuels en .model.json (${OUTIL_VOIR_EFFET}), cinématiques en .cine.json (${OUTIL_VOIR_CINE}), mécaniques jouables au clavier en .meca.json. Regarde-les toi-même avant de les montrer avec ${OUTIL_MONTRER}.
 Langage : les jeux se codent UNIQUEMENT en TypeScript avec roblox-ts (fichiers .ts dans src/ : server/ → ServerScriptService, client/ → StarterPlayerScripts, shared/ → ReplicatedStorage ; suffixes .server.ts / .client.ts pour les scripts). N'écris jamais de Luau à la main et ne modifie jamais out/ ni include/ (générés par rbxtsc). Vérifie que ça compile avec « npx rbxtsc » (« npm install » d'abord si node_modules manque). Exception : si le projet n'a pas de tsconfig.json, c'est un ancien projet en Luau → continue en Luau (--!strict), sans le convertir.
@@ -199,10 +222,12 @@ class File<T> implements AsyncIterable<T> {
 }
 
 type ReponseExemple = { exemple: string | null; mode: ModeExemple; details?: string; style?: ChoixStyle3D };
+type ReponseDa = { forme: Style3D; theme: string; palette?: string[]; ambiance?: string; ecarts?: string };
 type Demande =
   | { type: 'permission'; resoudre: (r: PermissionResult) => void; entree: Record<string, unknown>; suggestions?: PermissionUpdate[] }
   | { type: 'choix'; resoudre: (index: number | null | undefined) => void }
-  | { type: 'exemple'; resoudre: (r: ReponseExemple | undefined) => void };
+  | { type: 'exemple'; resoudre: (r: ReponseExemple | undefined) => void }
+  | { type: 'da'; resoudre: (r: ReponseDa | undefined) => void };
 
 export interface OptionChoix {
   nom: string;
@@ -258,8 +283,10 @@ export interface OptionsSession {
     /** Style 3D du projet (null = pas encore choisi), vignettes de la carte, choix appliqué → texte pour l'agent. */
     style: () => Style3D | null;
     styles: () => OptionStyle3D[];
-    definirStyle: (style: string) => Style3D;
     choisirStyle: (choix: ChoixStyle3D | undefined, avecExemple: boolean) => string;
+    /** Direction artistique (forme = style 3D, + thème, palette, ambiance, écarts) ; modifier = seulement les champs donnés. */
+    da: () => DaJeu;
+    modifierDa: (c: { forme?: string; theme?: string; palette?: string[]; ambiance?: string; ecarts?: string }) => DaJeu;
   };
   /** Dossier du plugin « lupo » (skills activés), s'il y en a. */
   plugin?: string;
@@ -285,8 +312,8 @@ export interface OptionsSession {
   ajouterBibliotheque: (fichiers: string[], type: 'modele' | 'image' | 'son' | 'musique', source: string, tags: string[]) => string;
   /** Assets du projet (onglet Assets) : révisions des générations, demandes de validation. */
   assets: {
-    debut: (o: { asset?: string; nom: string; type: TypeAssetProjet; outil: string; prompt?: string }) => { id: string; n: number };
-    fin: (id: string, n: number, r: { fichier: string; miniature?: string } | { erreur: string }) => void;
+    debut: (o: { asset?: string; nom: string; type: TypeAssetProjet; outil: string; prompt?: string; creation?: DemandeCreation }) => { id: string; n: number };
+    fin: (id: string, n: number, r: { fichier: string; miniature?: string; promptEnvoye?: string } | { erreur: string }) => void;
     demander: (o: DemandeValidation, signal: AbortSignal, emettre: (ev: EvenementClaude) => void) => Promise<string>;
   };
   /** Photographie la vue 3D du Studio relié au projet. */
@@ -398,7 +425,9 @@ export class SessionClaude {
           this.exemplesVus.add(a.type);
           return texte(`OK : retouche de ${rel}, pas besoin d'exemple. Tu peux continuer.`);
         }
-        let l = this.o.exemples.lister(a.type, a.texte);
+        const refusDa_ = this.refusDa();
+        if (refusDa_) return texte(refusDa_, true);
+        let l =this.o.exemples.lister(a.type, a.texte);
         if (a.texte && !l.duGenre.length && !l.autres.length) l = this.o.exemples.lister(a.type); // filtre trop strict : tout montrer
         // Modèle 3D : le style du jeu est demandé sur la même carte la première fois (même sans exemple).
         const style3d = a.type === 'modele3d' ? this.o.exemples.style() : null;
@@ -431,14 +460,49 @@ export class SessionClaude {
       },
     );
 
-    const styleJeu = tool(
-      'definir_style',
-      `Note le style 3D du jeu (${STYLES_3D.map((s) => `${s} = ${NOMS_STYLES_3D[s]}`).join(', ')}) quand l'utilisateur le demande dans le chat. Tous les modèles 3D suivants le suivent. D'habitude il est choisi sur la carte de chercher_exemples.`,
-      { style: z.enum(STYLES_3D) },
+    const palette = z.array(z.string()).max(6).describe('3 à 6 couleurs #rrggbb : dominante, secondaire, accent, sombre, clair');
+    const choisirDa = tool(
+      'choisir_da',
+      `Direction artistique (DA) du jeu : OBLIGATOIRE avant la PREMIÈRE création visuelle (map, décor, interface, icône, modèle 3D, personnage, monstre, miniature) tant qu'elle n'est pas notée. Montre une carte où l'utilisateur choisit la FORME (${STYLES_3D.map((s) => NOMS_STYLES_3D[s]).join(', ')}) et le THÈME (moyen-âge, futuriste, bonbons… ou texte libre), puis ATTEND sa réponse. Tout ce qui se voit dans le jeu suivra ensuite cette DA. Si le jeu reprend un jeu existant (« Surfer la vague », « comme X ») ou si l'idée suggère un thème, remplis « proposition » (d'après le look du jeu d'origine : son image, ses vidéos avec videos_youtube) : la carte arrive pré-remplie et l'utilisateur valide ou change. Aussi pour changer la DA quand l'utilisateur le demande (carte pré-remplie avec la DA actuelle).`,
+      {
+        pour: z.string().describe('Ce que tu vas créer en premier, ex. « la map du lobby », « le menu principal »'),
+        proposition: z
+          .object({
+            forme: z.enum(STYLES_3D).optional(),
+            theme: z.string().optional().describe('Quelques mots, ex. « moyen-âge sombre »'),
+            palette: palette.optional(),
+            ambiance: z.string().optional().describe('Matières, lumière, police, créatures, en une phrase'),
+            raison: z.string().optional().describe('Pourquoi cette proposition, en une ligne (montrée sur la carte)'),
+          })
+          .optional(),
+      },
+      async (a) => {
+        const r = await this.demanderDa(a.pour, a.proposition);
+        if (!r) return { content: [{ type: 'text' as const, text: "L'utilisateur n'a pas répondu (annulé). Ne crée rien de visuel : attends sa prochaine demande." }] };
+        try {
+          const d = this.o.exemples.modifierDa({ forme: r.forme, theme: r.theme, palette: r.palette ?? [], ambiance: r.ambiance ?? '', ecarts: r.ecarts ?? '' });
+          return { content: [{ type: 'text' as const, text: `DA choisie par l'utilisateur.\n${texteDa(d, OUTIL_DA, OUTIL_DA_NOTER)}` }] };
+        } catch (e) {
+          return { content: [{ type: 'text' as const, text: (e as Error).message }], isError: true };
+        }
+      },
+    );
+
+    const noterDa = tool(
+      'definir_da',
+      `Change une partie de la direction artistique du jeu sans carte, quand l'utilisateur dit exactement quoi (« passe en Cartoon », « thème pirates ») ou pour noter la palette / l'ambiance que tu as choisies, ou un écart voulu (« interface futuriste malgré le moyen-âge »). Seuls les champs donnés changent (texte vide = effacé). Pour un vrai choix de l'utilisateur, préfère choisir_da (carte).`,
+      {
+        forme: z.enum(STYLES_3D).optional(),
+        theme: z.string().optional(),
+        palette: palette.optional(),
+        ambiance: z.string().optional(),
+        ecarts: z.string().optional().describe('Écarts voulus par l’utilisateur (remplace les précédents : reprends-les si tu en ajoutes un)'),
+      },
       async (a) => {
         try {
-          const s = this.o.exemples.definirStyle(a.style);
-          return { content: [{ type: 'text' as const, text: `Style 3D du jeu noté : ${NOMS_STYLES_3D[s]}.\n${this.o.exemples.choisirStyle(undefined, false)}` }] };
+          const d = this.o.exemples.modifierDa(a);
+          const t = daComplete(d) ? texteDa(d, OUTIL_DA, OUTIL_DA_NOTER) : `DA notée, mais incomplète (${d.forme ? 'thème' : 'forme'} manquant) : appelle ${OUTIL_DA}.`;
+          return { content: [{ type: 'text' as const, text: `${t}${a.forme ? `\n${this.o.exemples.choisirStyle(undefined, false)}` : ''}` }] };
         } catch (e) {
           return { content: [{ type: 'text' as const, text: (e as Error).message }], isError: true };
         }
@@ -450,6 +514,8 @@ export class SessionClaude {
       "Style Studs : prépare le MaterialVariant « Studs » du jeu pour les Parts de la map (plots carrés arrondis en relief, 1 plot = 1 stud, teintés par la couleur de la Part). Envoie les 2 tuiles sur Roblox (une seule fois par projet) et écrit MaterialService.Studs dans le projet (la synchro le pose dans chaque place). À appeler une fois avant de construire ou de convertir une map en Studs ; ensuite, sur chaque Part : Material = Plastic, MaterialVariant = \"Studs\".",
       {},
       async () => {
+        const refus = this.refusDa();
+        if (refus) return { content: [{ type: 'text' as const, text: refus }], isError: true };
         try {
           return { content: [{ type: 'text' as const, text: await this.o.materiauStuds() }] };
         } catch (e) {
@@ -879,7 +945,13 @@ export class SessionClaude {
           delai: z.number().optional().describe('Temps maximum en secondes (1 à 300, défaut 30)'),
           place,
         },
-        (a) => texteStudio(() => os.code(a.code, a.delai, a.place)),
+        (a) => {
+          const refus = CONSTRUIT_MAP.test(a.code) ? this.refusDa() : null;
+          return texteStudio(async () => {
+            if (refus) throw new Error(refus);
+            return os.code(a.code, a.delai, a.place);
+          });
+        },
       ),
       tool(
         'studio_playtest',
@@ -943,6 +1015,10 @@ export class SessionClaude {
     const generation = [];
     const bibli = z.boolean().optional().describe('Ranger aussi le fichier dans la bibliothèque partagée de Lupo (défaut : non)');
     const assetExistant = z.string().optional().describe('Id d’un asset de l’onglet Assets : le résultat devient une nouvelle révision de cet asset (après « Refaire ») au lieu d’un nouvel asset');
+    const brut = z
+      .boolean()
+      .optional()
+      .describe('true = envoyer la description telle quelle. Sinon Lupo la réécrit avant l’envoi (anglais, structure, DA du jeu) et te rend le prompt vraiment envoyé : garde tous tes détails, il n’invente rien.');
     if (cles.meshy) {
       const cle = cles.meshy;
       generation.push(
@@ -955,6 +1031,7 @@ export class SessionClaude {
             image: z.string().optional().describe('Image de départ (chemin du projet ou URL) : remplace la description'),
             textures: z.boolean().optional().describe('Avec textures (défaut : oui ; non = forme grise, moins chère)'),
             polygones: z.number().optional().describe('Nombre de faces visé (500 à 20 000, défaut 8 000 ; Roblox limite à 20 000 triangles par maillage)'),
+            brut,
             bibliotheque: bibli,
             asset: assetExistant,
           },
@@ -962,8 +1039,13 @@ export class SessionClaude {
             this.generer(extra, async (signal) => {
               const refus = a.asset ? null : this.garde('modele3d'); // nouvelle révision d'un asset existant : pas d'exemple
               if (refus) throw new Error(refus);
-              const r = await this.fabriquer({ asset: a.asset, nom: a.nom, type: 'modele', outil: 'meshy', prompt: a.description ?? (a.image ? `Image : ${a.image}` : undefined) }, () =>
-                genererModele(cle, { projet: this.o.cwd, nom: a.nom, description: a.description, image: a.image, textures: a.textures !== false, polygones: a.polygones ?? 8000 }, signal, (t) => this.o.emettre({ t: 'progression', texte: t })),
+              const r = await this.fabriquer({ asset: a.asset, nom: a.nom, type: 'modele', outil: 'meshy', prompt: a.description ?? (a.image ? `Image : ${a.image}` : undefined), creation: a.description && !a.image ? { outil: 'modele', nom: a.nom, description: a.description, service: 'meshy', textures: a.textures !== false, polygones: a.polygones ?? 8000 } : undefined }, () =>
+                genererModele(
+                  cle,
+                  { projet: this.o.cwd, nom: a.nom, description: a.description, image: a.image, textures: a.textures !== false, polygones: a.polygones ?? 8000, prompt: { brut: a.brut } },
+                  signal,
+                  (t) => this.o.emettre({ t: 'progression', texte: t }),
+                ),
               );
               return this.ranger(r, a.bibliotheque, 'modele', 'meshy', a.nom);
             }),
@@ -983,46 +1065,96 @@ export class SessionClaude {
             duree: z.number().optional().describe('Durée en secondes (effet : 0,5 à 30, sinon automatique ; musique : défaut 60)'),
             instrumental: z.boolean().optional().describe('Musique sans paroles (défaut : oui)'),
             voix: z.string().optional().describe('Id de voix ElevenLabs (voix : sinon une voix par défaut)'),
+            brut,
             bibliotheque: bibli,
             asset: assetExistant,
           },
           (a, extra) =>
             this.generer(extra, async (signal) => {
-              const r = await this.fabriquer({ asset: a.asset, nom: a.nom, type: a.type === 'musique' ? 'musique' : 'son', outil: 'elevenlabs', prompt: a.description }, () =>
-                genererSon(cle, { projet: this.o.cwd, nom: a.nom, type: a.type, description: a.description, duree: a.duree, instrumental: a.instrumental, voix: a.voix }, signal),
+              const r = await this.fabriquer({ asset: a.asset, nom: a.nom, type: a.type === 'musique' ? 'musique' : 'son', outil: 'elevenlabs', prompt: a.description, creation: a.type === 'voix' ? undefined : { outil: a.type === 'musique' ? 'musique' : 'bruitage', nom: a.nom, description: a.description, ...(a.duree ? { duree: a.duree } : {}), ...(a.type === 'musique' ? { instrumental: a.instrumental !== false } : {}) } }, () =>
+                genererSon(
+                  cle,
+                  { projet: this.o.cwd, nom: a.nom, type: a.type, description: a.description, duree: a.duree, instrumental: a.instrumental, voix: a.voix, prompt: { brut: a.brut } },
+                  signal,
+                  (t) => this.o.emettre({ t: 'progression', texte: t }),
+                ),
               );
               return this.ranger(r, a.bibliotheque, a.type === 'musique' ? 'musique' : 'son', 'elevenlabs', a.nom);
             }),
         ),
       );
     }
-    if (cles.openai || cles.gemini) {
-      const services = [cles.openai && 'openai', cles.gemini && 'gemini'].filter(Boolean) as ['openai' | 'gemini', ...('openai' | 'gemini')[]];
+    if (cles.openai || cles.gemini || cles.chatgpt) {
+      const services = [cles.chatgpt && 'chatgpt', cles.openai && 'openai', cles.gemini && 'gemini'].filter(Boolean) as [ServiceImage, ...ServiceImage[]];
       generation.push(
         tool(
           'generer_image',
-          `Génère des images (${services.join(', ')}) : icônes, images d'interface, textures, miniatures du jeu. Enregistre Images/<nom>.png dans le projet ; tu reçois un aperçu pour vérifier le résultat.`,
+          `Génère des images (${services.join(', ')}) : icônes, images d'interface, textures, miniatures du jeu. Enregistre Images/<nom>.png dans le projet ; tu reçois un aperçu pour vérifier le résultat.${cles.chatgpt ? ' chatgpt = abonnement ChatGPT de l’utilisateur (1 à quelques minutes par image).' : ''}`,
           {
             nom: z.string().describe('Nom du fichier, ex. « Icone_Epee »'),
             description: z.string().describe('L’image voulue, précise (style, couleurs, cadrage)'),
             format: z.enum(['carre', 'paysage', 'portrait', 'miniature']).optional().describe('Défaut : carré. miniature = 16:9 en 1920×1080 (miniatures Roblox)'),
-            transparent: z.boolean().optional().describe('Fond transparent (icônes, éléments d’interface) ; vrai transparent avec OpenAI seulement'),
+            transparent: z.boolean().optional().describe('Fond transparent (icônes, éléments d’interface) ; si le service rend un fond opaque (Gemini toujours, ChatGPT parfois), Lupo le retire automatiquement (détourage IA)'),
             nombre: z.number().optional().describe('Nombre de versions (1 à 4, défaut 1)'),
             service: z.enum(services).optional().describe('Service à utiliser (sinon choisi automatiquement)'),
-            reference: z.string().optional().describe('Image de départ à modifier ou imiter (chemin du projet ; Gemini seulement)'),
+            reference: z.string().optional().describe('Image de départ à modifier ou imiter (chemin du projet ; Gemini ou ChatGPT)'),
+            usage: z
+              .enum(['icone', 'miniature', 'interface', 'texture', 'image'])
+              .optional()
+              .describe('À quoi sert l’image (règles de cadrage ajoutées au prompt) : icone, miniature, interface (bouton, cadre), texture (qui se répète), image (le reste)'),
+            brut,
             bibliotheque: bibli,
             asset: assetExistant,
           },
           (a, extra) =>
             this.generer(extra, async (signal) => {
-              const r = await this.fabriquer({ asset: a.asset, nom: a.nom, type: 'image', outil: a.service ?? 'image', prompt: a.description }, () =>
-                genererImage(cles, { projet: this.o.cwd, nom: a.nom, description: a.description, format: a.format ?? 'carre', transparent: !!a.transparent, nombre: a.nombre ?? 1, service: a.service, reference: a.reference }, signal),
+              const refus = a.asset ? null : this.refusDa(); // nouvelle révision d'un asset existant : déjà fait dans la DA
+              if (refus) throw new Error(refus);
+              const r = await this.fabriquer({ asset: a.asset, nom: a.nom, type: 'image', outil: a.service ?? 'image', prompt: a.description, creation: a.reference ? undefined : demandeImageAgent(a) }, () =>
+                genererImage(
+                  cles,
+                  {
+                    projet: this.o.cwd,
+                    nom: a.nom,
+                    description: a.description,
+                    format: a.format ?? 'carre',
+                    transparent: !!a.transparent,
+                    nombre: a.nombre ?? 1,
+                    service: a.service,
+                    reference: a.reference,
+                    prompt: { usage: a.usage, brut: a.brut },
+                  },
+                  signal,
+                  (t) => this.o.emettre({ t: 'progression', texte: t }),
+                ),
               );
               return this.ranger(r, a.bibliotheque, 'image', a.service ?? 'image', a.nom);
             }),
         ),
       );
     }
+    if (generation.length)
+      generation.push(
+        tool(
+          'recettes',
+          "Recettes de l'utilisateur : consignes de génération qui lui ont donné de bons résultats (gardées depuis l'onglet Assets, communes à tous ses jeux). lister = toutes les recettes ; utiliser = la description remplie avec ton sujet + l'appel d'outil à faire ensuite (generer_image, generer_modele ou generer_son). La DA du jeu est ajoutée par Lupo à l'envoi : ne la réécris pas dans le sujet.",
+          {
+            action: z.enum(['lister', 'utiliser']),
+            id: z.string().optional().describe('utiliser : id (ou nom exact) de la recette'),
+            sujet: z.string().optional().describe(
+              'utiliser : ce qui remplace {sujet}, court (l’objet + les détails que l’utilisateur a donnés), dans la langue de la consigne de la recette, ex. « une épée en feu ». N’ajoute de toi-même ni couleurs, ni style, ni cadrage, ni DA (déjà dans la consigne ou ajoutés par Lupo), ni détails inventés.',
+            ),
+          },
+          async (a) => {
+            try {
+              const texte = a.action === 'lister' ? texteListeRecettes() : utiliserRecette(String(a.id ?? ''), String(a.sujet ?? ''), cles);
+              return { content: [{ type: 'text' as const, text: texte }] };
+            } catch (e) {
+              return { content: [{ type: 'text' as const, text: (e as Error).message }], isError: true };
+            }
+          },
+        ),
+      );
     const valider = tool(
       'demander_validation',
       "Demande à l'utilisateur de valider un asset (modèle 3D, image, son, musique, animation) avant de l'utiliser dans le jeu, et ATTEND sa réponse (une carte s'affiche dans le chat et dans l'onglet Assets ; pas de délai). « Accepter » : l'asset est validé puis publié sur Roblox (tu reçois son rbxassetid ; une animation se publie avec « Mettre en jeu »). « Refaire » : tu reçois ce qu'il faut changer → fais une nouvelle révision du même asset puis redemande. Donne « asset » (id renvoyé par un outil de génération) ou « fichier » (un fichier du projet que tu as fait toi-même ; avec « asset », il devient une nouvelle révision de cet asset). INTERFACE (écran `.model.json`, type « interface ») : quand l'utilisateur demande une interface / un menu, soumets l'écran avec demander_validation(fichier=…) après l'avoir vérifié avec voir_ecran ; il l'essaie dans l'aperçu interactif (sons, animations, menus des attributs Lupo*), et « Accepter » te dit de la brancher dans le jeu (rien n'est publié sur Roblox).",
@@ -1138,6 +1270,7 @@ export class SessionClaude {
     );
 
     let consignes = CONSIGNES + consignesGeneration(cles);
+    if (consignesGeneration(cles)) consignes += consignesRecettes();
     // Skill « jeu-en-anglais » actif → rappel permanent (un skill seul ne se charge que si l'agent y pense).
     if (this.o.plugin && fs.existsSync(path.join(this.o.plugin, 'skills', 'jeu-en-anglais')))
       consignes += `\n\nLangue du JEU : tout texte vu par les joueurs (interface, boutons, messages, Kick, notifications, noms d'objets, colonnes leaderstats, Tool.Name, panneaux, dialogues, voix, textes dans les images, nom et description du jeu, Game Passes) s'écrit en ANGLAIS, même si l'utilisateur te le demande en français ; toi, tu continues à lui parler français. Charge lupo:jeu-en-anglais avant d'écrire ces textes. Seule exception : l'utilisateur demande explicitement une autre langue pour le jeu.`;
@@ -1172,14 +1305,12 @@ export class SessionClaude {
       ? `\n\nGenre du jeu : ${genre} (${OUTIL_GENRE} pour le changer si l'utilisateur le demande).`
       : `\n\nGenre du jeu : pas encore noté. Dès que l'idée du jeu est claire (au début de sa création), déduis son genre parmi ${GENRES_JEU.join(', ')} d'après les jeux Roblox qui lui ressemblent (${OUTIL_MARCHE}, action « chercher »), note-le avec ${OUTIL_GENRE} et dis-le en une ligne.`;
 
-    // Style 3D du jeu (tous les modèles se ressemblent).
-    let style3d: Style3D | null = null;
+    // Direction artistique du jeu (forme + thème : tout ce qui se voit se ressemble).
     try {
-      style3d = this.o.exemples.style();
+      consignes += `\n\n${consigneDa(this.o.exemples.da(), OUTIL_DA, OUTIL_DA_NOTER)}`;
     } catch {
-      /* fichier illisible : comme s'il n'y en avait pas */
+      /* fichier illisible : la garde des outils redemandera la DA */
     }
-    consignes += `\n\n${consigneStyle(style3d, OUTIL_STYLE)}`;
 
     // Sons du jeu (onglet Sons) : la consigne vient de Lupo, comme pour les places.
     const sons = fichierSons(this.o.cwd);
@@ -1204,7 +1335,7 @@ Sons du jeu : tous les effets sonores sont dans ${sons} (onglet Sons de Lupo, o�
         systemPrompt: { type: 'preset', preset: 'claude_code', append: consignes },
         // La mémoire automatique de Claude Code est coupée : les souvenirs passent par retenir / oublier (visibles dans Lupo).
         settings: { autoMemoryEnabled: false, disableAllHooks: true }, // pas les hooks de l'utilisateur (ex. notification « Stop ») : Lupo a ses propres notifications
-        mcpServers: { ...ajoutes, logiciel: createSdkMcpServer({ name: 'logiciel', version: '0.1.0', tools: [proposer, exemples, genreJeu, styleJeu, materiauStuds, montrer, voirAnimation, voirEcran, voirEffet, voirCine, retouche, versEcran, valider, retenir, oublierOutil, marche, youtube, statsJeu, ...studio, ...studioOutils, ...generation] }) },
+        mcpServers: { ...ajoutes, logiciel: createSdkMcpServer({ name: 'logiciel', version: '0.1.0', tools: [proposer, exemples, genreJeu, choisirDa, noterDa, materiauStuds, montrer, voirAnimation, voirEcran, voirEffet, voirCine, retouche, versEcran, valider, retenir, oublierOutil, marche, youtube, statsJeu, ...studio, ...studioOutils, ...generation] }) },
         plugins: this.o.plugin ? [{ type: 'local', path: this.o.plugin }] : undefined,
         ...(deleguer ? { agents: SOUS_AGENTS_LECTURE } : {}),
         // Sans autorisation : lire un skill, regarder Studio (rien n'est modifié). studio_code demande (il modifie la place).
@@ -1226,7 +1357,7 @@ Sons du jeu : tous les effets sonores sont dans ${sons} (onglet Sons de Lupo, o�
             },
           ],
         },
-        allowedTools: [OUTIL_CHOIX, OUTIL_EXEMPLES, OUTIL_GENRE, OUTIL_STYLE, OUTIL_VALIDER, OUTIL_RETENIR, OUTIL_OUBLIER, OUTIL_MONTRER, OUTIL_VOIR_ANIM, OUTIL_VOIR_ECRAN, OUTIL_VOIR_EFFET, OUTIL_VOIR_CINE, OUTIL_RETOUCHE, OUTIL_CAPTURE, OUTIL_ARBRE, OUTIL_LOGS, OUTIL_VERIF_MAP, OUTIL_MARCHE, OUTIL_YOUTUBE, OUTIL_STATS, 'Skill'],
+        allowedTools: [OUTIL_CHOIX, OUTIL_EXEMPLES, OUTIL_GENRE, OUTIL_DA, OUTIL_DA_NOTER, OUTIL_VALIDER, OUTIL_RETENIR, OUTIL_OUBLIER, OUTIL_MONTRER, OUTIL_VOIR_ANIM, OUTIL_VOIR_ECRAN, OUTIL_VOIR_EFFET, OUTIL_VOIR_CINE, OUTIL_RETOUCHE, OUTIL_CAPTURE, OUTIL_ARBRE, OUTIL_LOGS, OUTIL_VERIF_MAP, OUTIL_MARCHE, OUTIL_YOUTUBE, OUTIL_STATS, 'Skill'],
         canUseTool: (outil, entree, { signal, suggestions }) => {
           // Rafale et playtest SANS code : regarder / tester, sans autorisation. AVEC code : du Luau de l'agent tourne
           // (requêtes HTTP, DataStore… jamais annulés, même par la rafale) → on demande, comme pour studio_code.
@@ -1268,7 +1399,10 @@ Sons du jeu : tous les effets sonores sont dans ${sons} (onglet Sons de Lupo, o�
    * Génération suivie dans l'onglet Assets : révision « en cours » tout de suite, puis brouillon (ou échec).
    * Plusieurs images d'un coup : la première va dans cette révision, les autres deviennent des assets à part.
    */
-  private async fabriquer(o: { asset?: string; nom: string; type: TypeAssetProjet; outil: string; prompt?: string }, f: () => Promise<Resultat>): Promise<Resultat> {
+  private async fabriquer(
+    o: { asset?: string; nom: string; type: TypeAssetProjet; outil: string; prompt?: string; creation?: DemandeCreation },
+    f: () => Promise<Resultat>,
+  ): Promise<Resultat> {
     const A = this.o.assets;
     let rev: { id: string; n: number } | undefined;
     try {
@@ -1286,14 +1420,15 @@ Sons du jeu : tous les effets sonores sont dans ${sons} (onglet Sons de Lupo, o�
     if (!rev || !r.fichiers[0]) return r;
     try {
       const autres: string[] = [];
+      const promptEnvoye = r.prompt?.ameliore ? r.prompt.prompt : undefined;
       if (o.type === 'image') {
-        A.fin(rev.id, rev.n, { fichier: r.fichiers[0] });
+        A.fin(rev.id, rev.n, { fichier: r.fichiers[0], promptEnvoye });
         for (const f2 of r.fichiers.slice(1)) {
           const x = A.debut({ ...o, asset: undefined });
-          A.fin(x.id, x.n, { fichier: f2 });
+          A.fin(x.id, x.n, { fichier: f2, promptEnvoye });
           autres.push(`${path.basename(f2)} → asset "${x.id}"`);
         }
-      } else A.fin(rev.id, rev.n, { fichier: r.fichiers[0], miniature: o.type === 'modele' ? r.fichiers[1] : undefined });
+      } else A.fin(rev.id, rev.n, { fichier: r.fichiers[0], miniature: o.type === 'modele' ? r.fichiers[1] : undefined, promptEnvoye });
       r.texte +=
         `\nOnglet Assets : asset "${rev.id}", révision ${rev.n} (brouillon)${autres.length ? ` ; autres versions : ${autres.join(', ')}` : ''}.` +
         `\nQuand le résultat te convient, demande la validation avec demander_validation(asset="${rev.id}") AVANT de l'utiliser dans le jeu.`;
@@ -1366,8 +1501,14 @@ Sons du jeu : tous les effets sonores sont dans ${sons} (onglet Sons de Lupo, o�
     await this.requete?.setModel(modele || undefined);
   }
 
+  /** Effort en cours de la session ('' = celui par défaut du modèle). */
+  get effortActuel(): string {
+    return this.o.effort ?? '';
+  }
+
   async changerEffort(effort: string): Promise<void> {
     await this.requete?.applyFlagSettings({ effortLevel: (effort || null) as 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null });
+    this.o.effort = effort;
   }
 
   fermer(): void {
@@ -1387,6 +1528,10 @@ Sons du jeu : tous les effets sonores sont dans ${sons} (onglet Sons de Lupo, o�
     }
     if (d.type === 'exemple') {
       if (r.decision === 'exemple') d.resoudre({ exemple: r.exemple, mode: r.mode, details: r.details, style: r.style });
+      return;
+    }
+    if (d.type === 'da') {
+      if (r.decision === 'da') d.resoudre({ forme: r.forme, theme: r.theme, palette: r.palette, ambiance: r.ambiance, ecarts: r.ecarts });
       return;
     }
     switch (r.decision) {
@@ -1413,6 +1558,23 @@ Sons du jeu : tous les effets sonores sont dans ${sons} (onglet Sons de Lupo, o�
     if (this.exemplesVus.has(type)) return null;
     const quoi = type === 'interface' ? 'une interface (ou une image d’interface, une icône)' : 'un modèle 3D';
     return `REFUSÉ par Lupo : avant de créer ${quoi}, appelle d'abord ${OUTIL_EXEMPLES}(type="${type}", objet="<ce que tu vas créer>") et suis le choix de l'utilisateur. Si tu retouches seulement un fichier qui existe déjà dans le projet, passe fichier_existant="<chemin>". S'il n'y a aucun exemple, la réponse est immédiate.`;
+  }
+
+  /** Garde de la direction artistique : relue dans le fichier à chaque fois (un autre agent a pu la choisir). */
+  private refusDa(): string | null {
+    try {
+      return refusDa(this.o.exemples.da(), OUTIL_DA);
+    } catch {
+      return null; // fichier illisible : on ne bloque pas le travail
+    }
+  }
+
+  private demanderDa(pour: string, proposition?: PropositionDa): Promise<ReponseDa | undefined> {
+    const demande = randomUUID();
+    return new Promise((resoudre) => {
+      this.demandes.set(demande, { type: 'da', resoudre });
+      this.o.emettre({ t: 'da', demande, pour, da: this.o.exemples.da(), proposition, styles: this.o.exemples.styles() });
+    });
   }
 
   /** `style` : modèle 3D seulement (undefined = interface) ; null = pas encore choisi, la carte le demande. */
@@ -1623,20 +1785,36 @@ export async function redigerFicheHaiku(o: { cwd: string; env: Record<string, st
   throw new Error('La fiche n’a pas pu être écrite.');
 }
 
-/** Une question à Haiku, sans outils ni session gardée (ex. choix des coups de cœur du Radar). Renvoie le texte de sa réponse. */
-export async function demanderHaiku(o: {
+interface QuestionSimple {
   cwd: string;
   env: Record<string, string | undefined>;
   binaire: string;
   systeme: string;
   question: string;
-}): Promise<{ texte: string; coutUsd: number }> {
+  signal?: AbortSignal;
+}
+
+/** Une question à Haiku, sans outils ni session gardée (ex. choix des coups de cœur du Radar). Renvoie le texte de sa réponse. */
+export function demanderHaiku(o: QuestionSimple): Promise<{ texte: string; coutUsd: number }> {
+  return demanderModele('claude-haiku-5-5', o);
+}
+
+/** Même chose avec Sonnet, pour un texte qui demande du jugement (ex. skill écrit depuis une recette). */
+export function demanderSonnet(o: QuestionSimple): Promise<{ texte: string; coutUsd: number }> {
+  return demanderModele('claude-sonnet-5-5', o);
+}
+
+async function demanderModele(modele: 'claude-haiku-5-5' | 'claude-sonnet-5-5', o: QuestionSimple): Promise<{ texte: string; coutUsd: number }> {
+  const nom = modele === 'claude-haiku-5-5' ? 'Haiku' : 'Sonnet';
   const { query } = await chargerSdk();
+  const arret = new AbortController();
+  if (o.signal?.aborted) arret.abort();
+  o.signal?.addEventListener('abort', () => arret.abort());
   const q = query({
     prompt: o.question,
     options: {
       cwd: o.cwd,
-      model: 'claude-haiku-5-5',
+      model: modele,
       env: o.env,
       pathToClaudeCodeExecutable: o.binaire,
       systemPrompt: o.systeme,
@@ -1644,17 +1822,18 @@ export async function demanderHaiku(o: {
       settingSources: [],
       persistSession: false,
       maxTurns: 1,
+      abortController: arret,
       settings: { autoMemoryEnabled: false },
-      stderr: (d) => console.error('[haiku]', d),
+      stderr: (d) => console.error(`[${nom.toLowerCase()}]`, d),
     },
   });
   for await (const m of q) {
     if (m.type !== 'result') continue;
-    if (m.subtype !== 'success' || m.is_error) throw new Error(m.subtype === 'success' ? m.result : m.errors?.join('\n') || 'Haiku n’a pas répondu.');
+    if (m.subtype !== 'success' || m.is_error) throw new Error(m.subtype === 'success' ? m.result : m.errors?.join('\n') || `${nom} n’a pas répondu.`);
     noterDepense(m.total_cost_usd ?? 0);
     return { texte: m.result.trim(), coutUsd: m.total_cost_usd ?? 0 };
   }
-  throw new Error('Haiku n’a pas répondu.');
+  throw new Error(`${nom} n’a pas répondu.`);
 }
 
 const CONSIGNE_BLENDER = `Tu écris des scripts Python pour Blender 4.2 à 5.x (module bpy) qui fabriquent un modèle 3D pour un jeu Roblox.

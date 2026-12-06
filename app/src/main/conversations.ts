@@ -59,7 +59,7 @@ const plier = (s: string) =>
 function textes(c: Conversation): string[] {
   const l: string[] = [];
   for (const e of c.elements as { k?: string; texte?: unknown }[])
-    if ((e.k === 'user' || e.k === 'texte') && typeof e.texte === 'string' && e.texte) l.push(e.texte);
+    if ((e.k === 'user' || e.k === 'texte' || e.k === 'rapide') && typeof e.texte === 'string' && e.texte) l.push(e.texte);
   return l;
 }
 

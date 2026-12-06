@@ -19,6 +19,7 @@ import {
 } from './conversations';
 import { memoirePourConsignes, oublier, retenir } from './memoire';
 import { suiviPourConsignes } from './suivi';
+import { annulerRoutage, bilanRoutage, noterCorrection, routerMessage } from './routage';
 import { fichiersDesAutres, noterOutilFichier, oublierFichiersAgent } from './fichiersAgents';
 import { debutFabrication, demanderValidation, finFabrication } from './assets';
 import { ecrireReglagesFichier, lireReglagesFichier, prefsDe } from './reglages';
@@ -27,7 +28,8 @@ import { estEcranFichier, montrerModele, rendreApercu, voirAnimation } from './a
 import { ecrireDansService, envoyerImageEcran, imageVersEcran, retoucherImage } from './images';
 import { exemplesPourAgent } from './ipcInspirations';
 import { definirGenreProjet, genreDuProjet } from './inspirations';
-import { appliquerChoixStyle, definirStyleProjet, optionsStyles, preparerMateriauStuds, styleDuProjet } from './styles3d';
+import { appliquerChoixStyle, optionsStyles, preparerMateriauStuds, styleDuProjet } from './styles3d';
+import { daDuProjet, modifierDa } from './da';
 import { ressource } from './chemins';
 import { agentsOccupes, cleSession, envoyer, etat, fermerSession, imageEnDataUrl, projetOuvert, sessions } from './etat';
 
@@ -77,8 +79,9 @@ export function brancherIpcClaude(): void {
             definirGenre: (g) => definirGenreProjet(projet, g),
             style: () => styleDuProjet(projet),
             styles: () => optionsStyles(ressource('styles3d')),
-            definirStyle: (s) => definirStyleProjet(projet, s),
             choisirStyle: (choix, avecExemple) => appliquerChoixStyle(projet, choix, avecExemple),
+            da: () => daDuProjet(projet),
+            modifierDa: (c) => modifierDa(projet, c),
           },
           reprendre,
           // « Repartir d'ici » : seulement avec une session à reprendre, et un uuid de message valide.
@@ -151,6 +154,10 @@ export function brancherIpcClaude(): void {
         sessions.set(cle, nouvelle);
         s = nouvelle;
         await s.demarrer();
+      } else if (!agentsOccupes.has(cle) && (effort ?? '') !== s.effortActuel) {
+        // Effort choisi pour ce message (choix automatique, « + d'effort ») : appliqué entre deux tours seulement,
+        // un message glissé pendant un tour garde l'effort du tour. Le cache du prompt est gardé (modèles 5.5).
+        await s.changerEffort(effort ?? '').catch((e) => console.error('[routage] effort refusé :', e));
       }
       agentsOccupes.add(cle);
       // Plusieurs agents dans le projet : l'agent apprend quels fichiers les autres modifient en ce moment.
@@ -165,6 +172,20 @@ export function brancherIpcClaude(): void {
     await sessions.get(cleSession(chemin, agent))?.changerModele(modele);
   });
   h('claude:effort', (_e, chemin: string, agent: string, effort: string) => sessions.get(cleSession(chemin, agent))?.changerEffort(effort));
+  // Choix automatique (voie rapide ou agent complet, effort) : rien ne touche la session de l'agent.
+  h('routage:message', (_e, chemin: string, agent: string, m: { texte: string; historique: string; jointes: boolean; dernierAgent?: string }) =>
+    routerMessage({
+      cle: cleSession(chemin, agent),
+      projet: projetOuvert(chemin),
+      texte: String(m?.texte ?? '').slice(0, 20_000),
+      historique: String(m?.historique ?? '').slice(-8000),
+      jointes: !!m?.jointes,
+      dernierAgent: typeof m?.dernierAgent === 'string' ? m.dernierAgent.slice(-2000) : undefined,
+    }),
+  );
+  h('routage:annuler', (_e, chemin: string, agent: string) => annulerRoutage(cleSession(chemin, agent)));
+  h('routage:correction', (_e, texte: string) => noterCorrection(String(texte ?? '')));
+  h('routage:bilan', (_e, jours?: number) => bilanRoutage(typeof jours === 'number' && jours > 0 ? Math.min(365, jours) : 30));
   ipcMain.on('claude:permission', (_e, chemin: string, agent: string, r: ReponsePermission) => sessions.get(cleSession(chemin, agent))?.repondre(r));
 
   // Historique des conversations

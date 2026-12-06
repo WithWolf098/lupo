@@ -19,8 +19,11 @@ import type {
   ChoixStyle3D,
   OptionStyle3D,
   Style3D,
+  DaJeu,
+  PropositionDa,
 } from '../shared/api';
 import { CONSIGNE_FICHE, NOMS_STYLES_3D } from '../shared/api';
+import { effortAuDessus, effortDe, type ResultatRoutage } from '../shared/routage';
 import { dureeCache } from './couts';
 import { api, messageErreur, nomDe } from './api';
 import { lirePrefs } from './prefs';
@@ -42,7 +45,20 @@ function notifier(titre: string, texte: string, projet: string, agent: string, a
 
 export type Element =
   // images = data URLs (vignettes), fichiers = chemins ; fiche = demande de fiche de passation (texte court affiché)
-  | { k: 'user'; id: string; texte: string; images?: string[]; fichiers?: string[]; fiche?: boolean; pendant?: boolean } // pendant : envoyé pendant que Claude travaillait
+  | {
+      k: 'user';
+      id: string;
+      texte: string;
+      images?: string[];
+      fichiers?: string[];
+      fiche?: boolean;
+      pendant?: boolean; // envoyé pendant que Claude travaillait
+      /** Choix automatique : effort donné à ce message ('' = défaut), pourquoi (infobulle), plus = bouton « + d'effort ». */
+      route?: { effort: string; raison: string; plus?: boolean };
+    }
+  // Réponse rapide (choix automatique : question générale, modèle léger sans outils, hors de la session de l'agent).
+  // transmis = déjà donnée à l'agent avec un message suivant ; corrige = « Passer à l'agent complet » cliqué.
+  | { k: 'rapide'; id: string; question: string; texte: string; modele: string; coutUsd: number; raison: string; transmis?: boolean; corrige?: boolean }
   // uuid = message de Claude qui contient ce texte (pour « Repartir d'ici »)
   | { k: 'texte'; cle: string; texte: string; uuid?: string }
   // Début d'une conversation qui reprend une autre avec sa fiche de passation (donnée à Claude avec le 1er message)
@@ -65,6 +81,8 @@ export type Element =
       styles?: OptionStyle3D[];
       statut?: string;
     }
+  // Direction artistique du jeu (outil choisir_da) ; palette = couleurs choisies (montrées une fois répondu)
+  | { k: 'da'; demande: string; pour: string; da: DaJeu; proposition?: PropositionDa; styles: OptionStyle3D[]; statut?: string; palette?: string[] }
   // Demande de validation d'un asset (réponse : carte du chat ou onglet Assets)
   | { k: 'validation'; demande: string; asset: string; revision: number; nom: string; type: TypeAssetProjet; message?: string; image?: string; statut?: string }
   // reprise = réponse coupée (bouton « Reprendre ») ; pause = coupée par le bouton Pause
@@ -122,6 +140,8 @@ export interface Agent {
   fiche?: { par: 'agent'; depuis: number; derniers: string } | { par: 'haiku' };
   /** « Repartir d'ici » : la prochaine session reprend une copie coupée à ce message (uuid). */
   fourche?: string;
+  /** Choix automatique en cours (classement ou réponse rapide) : le bouton Stop l'annule. */
+  routage?: boolean;
 }
 
 let n = 0;
@@ -172,6 +192,7 @@ function transcrire(l: Element[]): string {
   for (const x of l) {
     if (x.k === 'user' && !x.fiche) morceaux.push(`UTILISATEUR : ${x.texte}${x.fichiers?.length ? `\n(fichiers joints : ${x.fichiers.join(', ')})` : ''}`);
     else if (x.k === 'texte') morceaux.push(`CLAUDE : ${x.texte}`);
+    else if (x.k === 'rapide' && !x.corrige) morceaux.push(`RÉPONSE RAPIDE (${x.modele}, hors session) : ${x.texte}`);
     else if (x.k === 'outil') {
       const entree = JSON.stringify(x.entree);
       const res = (x.resultat ?? '').trim();
@@ -195,12 +216,34 @@ function derniersEchanges(l: Element[]): string {
     if (x.k === 'user' && x.fiche) break;
     if (x.k === 'user') lignes.push(`Utilisateur : ${x.texte.slice(0, 3000)}`);
     else if (x.k === 'texte' && x.texte.trim()) lignes.push(`Claude : ${x.texte.slice(0, 3000)}`);
+    else if (x.k === 'rapide' && !x.corrige) lignes.push(`Réponse rapide : ${x.texte.slice(0, 3000)}`);
   }
   return lignes.join('\n\n');
 }
 
-type Demande = Extract<Element, { k: 'permission' | 'question' | 'choix' | 'exemples' | 'validation' }>;
-const estDemande = (x: Element): x is Demande => x.k === 'permission' || x.k === 'question' || x.k === 'choix' || x.k === 'exemples' || x.k === 'validation';
+/** Derniers échanges (texte seulement) pour le choix automatique et la voie rapide. */
+function historiqueRecent(l: Element[]): string {
+  const lignes: string[] = [];
+  for (const x of l.slice(-40)) {
+    if (x.k === 'user' && !x.fiche) lignes.push(`Utilisateur : ${x.texte.slice(0, 1200)}`);
+    else if (x.k === 'texte' && x.texte.trim()) lignes.push(`Agent : ${x.texte.slice(0, 1200)}`);
+    else if (x.k === 'rapide' && !x.corrige) lignes.push(`Réponse rapide : ${x.texte.slice(0, 1200)}`);
+  }
+  return lignes.slice(-8).join('\n\n').slice(-6000);
+}
+
+/** Dernier texte de l'agent s'il est la dernière chose dite (l'agent attend peut-être une réponse). */
+function dernierTexteAgent(l: Element[]): string | undefined {
+  for (let i = l.length - 1; i >= 0; i--) {
+    const x = l[i];
+    if (x.k === 'user' || x.k === 'rapide') return undefined;
+    if (x.k === 'texte' && x.texte.trim()) return x.texte;
+  }
+  return undefined;
+}
+
+type Demande = Extract<Element, { k: 'permission' | 'question' | 'choix' | 'exemples' | 'da' | 'validation' }>;
+const estDemande = (x: Element): x is Demande => x.k === 'permission' || x.k === 'question' || x.k === 'choix' || x.k === 'exemples' || x.k === 'da' || x.k === 'validation';
 
 /** Une demande (autorisation, question, choix, validation) attend-elle l'utilisateur ? */
 export const enAttente = (a: Agent) => a.elements.some((x) => estDemande(x) && !x.statut);
@@ -755,16 +798,111 @@ export class Magasin {
     this.enregistrer();
   }
 
-  /** `visible` : texte affiché à la place de `texte` (la consigne de la fiche) ; `fiche` : demande de fiche. */
-  async envoyer(id: string, texte: string, jointes: Jointes = {}, o: { visible?: string; fiche?: boolean } = {}) {
+  /**
+   * `visible` : texte affiché à la place de `texte` (la consigne de la fiche) ; `fiche` : demande de fiche.
+   * `router` : message tapé dans le chat, soumis au choix automatique (voie rapide ou agent complet, effort) ;
+   * `plusEffort` : bouton « + d'effort » (un niveau au-dessus, pour ce message seulement, toujours vers l'agent).
+   */
+  async envoyer(id: string, texte: string, jointes: Jointes = {}, o: { visible?: string; fiche?: boolean; router?: boolean; plusEffort?: boolean } = {}) {
     const a = this.agents.find((x) => x.id === id);
     if (!a || (a.fiche && !o.fiche)) return;
+    // Choix automatique en cours : le message attend sa fin (puis part comme d'habitude).
+    if (a.routage) {
+      this.apresRoutage.set(id, [...(this.apresRoutage.get(id) ?? []), { texte, jointes, o }]);
+      return;
+    }
     // Au travail : le message est glissé à Claude entre deux étapes (il le lit dès qu'il peut, sans s'arrêter).
     const pendant = a.enCours;
     if (pendant && (o.fiche || o.visible || /^\/\S/.test(texte))) return; // pas de commande « / » au milieu d'un tour
     this.retirerDeLaPause(a.numero); // un agent en pause qui reçoit un message n'est plus en pause
     // /clear n'existe pas dans une session pilotée par Lupo : on repart nous-mêmes d'une conversation vide.
-    if (/^\/clear\s*$/i.test(texte) && !jointes.images?.length && !jointes.fichiers?.length && !jointes.assets?.length) return this.vider(id);
+    const joint = !!(jointes.images?.length || jointes.fichiers?.length || jointes.assets?.length);
+    if (/^\/clear\s*$/i.test(texte) && !joint) return this.vider(id);
+    const auto = !!o.router && lirePrefs().routageAuto && !pendant;
+    const passationEnAttente = !a.sessionId && a.elements.some((x) => x.k === 'passation') && !a.elements.some((x) => x.k === 'user');
+    if (auto && !o.plusEffort && !joint && !passationEnAttente && !/^\/\S/.test(texte)) return this.router(id, texte);
+    // Effort de ce message : celui choisi dans le menu ; sinon (choix automatique) d'après le message ; « + d'effort » monte d'un niveau.
+    const effortAuto = auto && !a.effort ? effortDe(texte) : '';
+    const effort = o.plusEffort ? effortAuDessus(a.effort || effortAuto) : a.effort || effortAuto;
+    const route =
+      o.plusEffort ? { effort, raison: 'bouton « + d’effort »', plus: true } : effortAuto ? { effort, raison: 'effort choisi d’après le message' } : undefined;
+    return this.envoyerAgent(id, texte, jointes, { ...o, effort, route });
+  }
+
+  /** Messages envoyés pendant un choix automatique : partent quand il est fini. */
+  private apresRoutage = new Map<string, { texte: string; jointes: Jointes; o: { visible?: string; fiche?: boolean; router?: boolean; plusEffort?: boolean } }[]>();
+
+  private suiteRoutage(id: string) {
+    const l = this.apresRoutage.get(id);
+    this.apresRoutage.delete(id);
+    for (const m of l ?? []) void this.envoyer(id, m.texte, m.jointes, m.o);
+  }
+
+  /**
+   * Choix automatique : la bulle s'affiche tout de suite, puis le processus principal classe le message
+   * (règles, Haiku si flou). Discussion → réponse rapide (hors de la session de l'agent, cache intact) ;
+   * sinon (ou si la voie rapide passe la main) → l'agent complet, avec l'effort choisi.
+   */
+  private async router(id: string, texte: string) {
+    const a = this.agents.find((x) => x.id === id);
+    if (!a) return;
+    const idBulle = uid();
+    this.maj(id, (x) => ({
+      enCours: true,
+      routage: true,
+      erreur: false,
+      debut: Date.now(),
+      titre: x.titre || texte.split('\n')[0].slice(0, 60),
+      conversation: x.conversation ?? nouvelIdConversation(),
+      cree: x.cree || new Date().toISOString(),
+      elements: [...x.elements, { k: 'user', id: idBulle, texte }],
+    }));
+    this.enregistrer();
+    let r: ResultatRoutage;
+    try {
+      r = await api.routerMessage(this.projet, id, { texte, historique: historiqueRecent(a.elements), jointes: false, dernierAgent: dernierTexteAgent(a.elements) });
+    } catch {
+      // Arrêté (bouton Stop : déjà affiché) ou routage en panne : dans le doute, l'agent complet.
+      r = { route: { voie: 'agent', effort: '', source: 'regles', raison: 'choix automatique impossible : agent complet' }, coutUsd: 0 };
+    }
+    if (!this.agents.find((x) => x.id === id)?.routage) return; // arrêté pendant le choix
+    if (r.reponse) {
+      const { texte: reponse, modele } = r.reponse;
+      this.maj(id, (x) => ({
+        enCours: false,
+        routage: false,
+        elements: [...x.elements, { k: 'rapide', id: uid(), question: texte, texte: reponse, modele, coutUsd: r.coutUsd, raison: r.route.raison }],
+      }));
+      this.enregistrer();
+      return this.suiteRoutage(id);
+    }
+    const effort = a.effort || r.route.effort;
+    const route = { effort: a.effort ? '' : r.route.effort, raison: r.route.raison };
+    this.maj(id, (x) => ({ routage: false, elements: x.elements.map((e) => (e.k === 'user' && e.id === idBulle ? { ...e, route } : e)) }));
+    await this.envoyerAgent(id, texte, {}, { dejaAffiche: true, effort });
+    this.suiteRoutage(id);
+  }
+
+  /** « Passer à l'agent complet » sous une réponse rapide : la même question part à l'agent (noté comme correction des règles). */
+  passerAgent(id: string, rapide: string) {
+    const a = this.agents.find((x) => x.id === id);
+    const el = a?.elements.find((x): x is Extract<Element, { k: 'rapide' }> => x.k === 'rapide' && x.id === rapide);
+    if (!a || !el || el.corrige || a.enCours || a.fiche) return;
+    void api.noterCorrectionRoutage(el.question).catch(() => {});
+    this.els(id, (l) => l.map((x) => (x.k === 'rapide' && x.id === rapide ? { ...x, corrige: true } : x)));
+    void this.envoyerAgent(id, el.question, {}, { dejaAffiche: true, effort: a.effort || effortDe(el.question) });
+  }
+
+  /** Envoi à la session Claude de l'agent. `dejaAffiche` : la bulle de l'utilisateur est déjà dans le chat (choix automatique). */
+  private async envoyerAgent(
+    id: string,
+    texte: string,
+    jointes: Jointes,
+    o: { visible?: string; fiche?: boolean; dejaAffiche?: boolean; effort: string; route?: { effort: string; raison: string; plus?: boolean } },
+  ) {
+    const a = this.agents.find((x) => x.id === id);
+    if (!a) return;
+    const pendant = a.enCours && !o.dejaAffiche;
     const images = jointes.images ?? [];
     const assets = jointes.assets ?? [];
     const fichiers = jointes.fichiers ?? [];
@@ -780,6 +918,13 @@ export class Magasin {
         `Voici sa fiche de passation${p.chemin ? ` (aussi enregistrée dans ${p.chemin})` : ''} :\n\n${p.fiche}\n\n` +
         (p.derniers ? `Derniers échanges de la conversation précédente, tels quels :\n\n${p.derniers}\n\n` : '') +
         `---\nNouveau message de l'utilisateur :\n${pourClaude}`;
+    // Réponses rapides données entre-temps (hors de sa session) : l'agent les reçoit pour suivre la conversation.
+    const rapides = a.elements.filter((x): x is Extract<Element, { k: 'rapide' }> => x.k === 'rapide' && !x.transmis && !x.corrige);
+    if (rapides.length)
+      pourClaude =
+        `Réponses rapides données à l'utilisateur par Lupo hors de ta session (questions générales, modèle léger sans outils), pour que tu suives la conversation :\n` +
+        rapides.map((r) => `- Question : ${r.question.slice(0, 1500)}\n  Réponse : ${r.texte.slice(0, 3000)}`).join('\n') +
+        `\n\n---\nMessage de l'utilisateur :\n${pourClaude}`;
     const titre = o.visible ?? (texte || (images.length ? 'Image jointe' : assets.length ? assets[0].nom : 'Fichier joint'));
     this.maj(id, (x) => ({
       ...(pendant ? {} : { enCours: true, erreur: false, debut: Date.now() }),
@@ -787,16 +932,21 @@ export class Magasin {
       conversation: x.conversation ?? nouvelIdConversation(),
       cree: x.cree || new Date().toISOString(),
       elements: [
-        ...x.elements,
-        {
-          k: 'user',
-          id: uid(),
-          texte: o.visible ?? texte,
-          ...(o.fiche ? { fiche: true } : {}),
-          ...(pendant ? { pendant: true } : {}),
-          ...(images.length ? { images: images.map((im) => `data:${im.media};base64,${im.donnees}`) } : {}),
-          ...(affiches.length ? { fichiers: affiches } : {}),
-        },
+        ...(rapides.length ? x.elements.map((e) => (e.k === 'rapide' && rapides.some((r) => r.id === e.id) ? { ...e, transmis: true } : e)) : x.elements),
+        ...(o.dejaAffiche
+          ? []
+          : [
+              {
+                k: 'user' as const,
+                id: uid(),
+                texte: o.visible ?? texte,
+                ...(o.fiche ? { fiche: true } : {}),
+                ...(pendant ? { pendant: true } : {}),
+                ...(images.length ? { images: images.map((im) => `data:${im.media};base64,${im.donnees}`) } : {}),
+                ...(affiches.length ? { fichiers: affiches } : {}),
+                ...(o.route ? { route: o.route } : {}),
+              },
+            ]),
       ],
     }));
     this.enregistrer();
@@ -811,7 +961,7 @@ export class Magasin {
         a.mode,
         a.modele,
         a.sessionId ?? undefined,
-        a.effort,
+        o.effort,
         images.length ? images : undefined,
         this.texteRole(a),
         a.fourche,
@@ -826,11 +976,19 @@ export class Magasin {
   }
 
   interrompre(id: string) {
+    const a = this.agents.find((x) => x.id === id);
+    if (a?.routage) {
+      // Pendant le choix automatique : rien n'est encore parti à l'agent.
+      void api.annulerRoutage(this.projet, id).catch(() => {});
+      this.maj(id, (x) => ({ enCours: false, routage: false, elements: [...x.elements, { k: 'info', id: uid(), texte: t('Arrêté avant la réponse') }] }));
+      this.enregistrer();
+      return this.suiteRoutage(id);
+    }
     void api.interrompreClaude(this.projet, id);
   }
 
   toutArreter() {
-    for (const a of this.agents) if (a.enCours) void api.interrompreClaude(this.projet, a.id);
+    for (const a of this.agents) if (a.enCours) this.interrompre(a.id);
   }
 
   changerMode(id: string, mode: ModePermission) {
@@ -904,6 +1062,12 @@ export class Magasin {
     );
   }
 
+  repondreDa(id: string, demande: string, r: { forme: Style3D; theme: string; palette: string[]; ambiance: string; ecarts: string }) {
+    api.repondrePermission(this.projet, id, { demande, decision: 'da', ...r });
+    const statut = [`${NOMS_STYLES_3D[r.forme]} · ${r.theme}`, r.ecarts.trim() && `${t('écarts')} : ${r.ecarts.trim()}`].filter(Boolean).join(' · ');
+    this.els(id, (l) => l.map((x) => (x.k === 'da' && x.demande === demande ? { ...x, statut, palette: r.palette } : x)));
+  }
+
   recevoir(id: string, ev: EvenementClaude) {
     const agent = this.agents.find((a) => a.id === id);
     if (!agent) return;
@@ -924,7 +1088,7 @@ export class Magasin {
       return this.enregistrer();
     }
     const prevenir = (texte: string) => notifier(titre, texte, this.projet, id, () => this.activer(id));
-    if (ev.t === 'permission' || ev.t === 'question' || ev.t === 'choix' || ev.t === 'exemples') prevenir(t('Attend ta réponse.'));
+    if (ev.t === 'permission' || ev.t === 'question' || ev.t === 'choix' || ev.t === 'exemples' || ev.t === 'da') prevenir(t('Attend ta réponse.'));
     else if (ev.t === 'validation') prevenir(t('« {nom} » attend ta validation.', { nom: ev.nom }));
     else if (ev.t === 'fin' && !ev.suite) prevenir(ev.erreur ? t('S’est arrêté sur une erreur.') : t('A terminé.'));
     // Fin d'un tour : version du projet nommée d'après la demande (rien n'est créé si aucun fichier n'a changé).
@@ -1005,6 +1169,8 @@ export class Magasin {
             styles: ev.styles,
           },
         ]);
+      case 'da':
+        return this.els(id, (l) => [...l, { k: 'da', demande: ev.demande, pour: ev.pour, da: ev.da, proposition: ev.proposition, styles: ev.styles }]);
       case 'validation':
         return this.els(id, (l) => [
           ...l,

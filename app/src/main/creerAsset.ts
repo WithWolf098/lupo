@@ -7,9 +7,22 @@ import type { AssetProjet, DemandeCreation, OutilCreation, RevisionAsset, Style3
 import type { InfosModelisation } from './blender';
 import { ecrireScriptBlender } from './claude';
 import { styleDuProjet, styleValide } from './styles3d';
+import { ligneDaSimple } from './prompts';
 import { envoyerModeleRoblox, idImageDuDecal } from './roblox';
-import { debutFabrication, finFabrication, marquerValide } from './assets';
-import { type ClesGeneration, type Resultat, clesDepuisEnv, genererImage, genererModele, genererSon, nomFichier } from './generateurs';
+import { changerConsigne, debutFabrication, finFabrication, marquerValide } from './assets';
+import { compterUtilisation, ecrireVariantes } from './recettes';
+import { maxVariantes } from '../shared/recettes';
+import {
+  type ClesGeneration,
+  type Resultat,
+  type ServiceImage,
+  clesDepuisEnv,
+  genererImage,
+  genererModele,
+  genererSon,
+  nomFichier,
+  serviceImageParDefaut,
+} from './generateurs';
 import { outil, ressource } from './chemins';
 import { journaliser } from './journal';
 import { cleRobloxCompte, clesServicesEnv, lireReglagesFichier } from './reglages';
@@ -20,6 +33,8 @@ import { cleProjet, envoyer, etat } from './etat';
 
 /** Clés des générateurs activés dans les Réglages (comme celles données aux agents). */
 export const clesGenerationReglages = (): ClesGeneration => clesDepuisEnv(clesServicesEnv(lireReglagesFichier()));
+
+const LETTRES = 'ABC';
 
 /** Fabrications lancées avec « Créer » (clé `projet|id`) : « Arrêter » les coupe. */
 export const creations = new Map<string, AbortController>();
@@ -48,74 +63,140 @@ export function creerAssetManuel(projet: string, d: DemandeCreation): { id: stri
     if (!description) throw new Error('Décris le modèle à fabriquer.');
   } else if (type === 'modele' && !cles.meshy) throw new Error('Pour la 3D avec Meshy : active Meshy dans Réglages → Services.');
   if ((type === 'son' || type === 'musique') && !cles.elevenlabs) throw new Error('Pour les sons : active ElevenLabs dans Réglages → Services.');
-  if (type === 'image' && !cles.openai && !cles.gemini) throw new Error('Pour les images : active OpenAI Images ou Google Gemini dans Réglages → Services.');
+  if (type === 'image' && !cles.openai && !cles.gemini && !cles.chatgpt)
+    throw new Error('Pour les images : active ChatGPT, OpenAI Images ou Google Gemini dans Réglages → Services.');
   const transparent = d.outil === 'icone' || (d.outil === 'image' && !!d.transparent);
-  const choixImage = d.service === 'openai' || d.service === 'gemini' ? d.service : undefined;
-  const service: 'openai' | 'gemini' | undefined =
-    type !== 'image' ? undefined : choixImage && cles[choixImage] ? choixImage : transparent && cles.openai ? 'openai' : cles.gemini ? 'gemini' : 'openai';
+  const choixImage = d.service === 'openai' || d.service === 'gemini' || d.service === 'chatgpt' ? d.service : undefined;
+  const service: ServiceImage | undefined =
+    type !== 'image' ? undefined : choixImage && cles[choixImage] ? choixImage : serviceImageParDefaut(cles, { transparent });
   const outil = type === 'modele' ? (avecBlender ? 'blender' : 'meshy') : type === 'image' ? service! : 'elevenlabs';
-  const demande: DemandeCreation = { ...d, nom, description, ...(type === 'modele' ? { service: avecBlender ? 'blender' : 'meshy' } : {}) };
-  const { id, n } = debutFabrication(projet, {
-    asset: d.asset,
+  // « Comparer » : 2 ou 3 révisions du même asset lancées ensemble (pas depuis une image de départ).
+  const nbVariantes = description && !image ? Math.max(1, Math.min(maxVariantes(avecBlender ? 'blender' : service), Math.round(Number(d.variantes) || 1))) : 1;
+  const groupe = nbVariantes > 1 ? randomUUID().slice(0, 8) : undefined;
+  const demande: DemandeCreation = {
+    ...d,
     nom,
-    type,
-    outil,
-    prompt: description || `Image de départ : ${image}`,
-    qui: 'Toi',
-    creation: demande,
-  });
+    description,
+    ...(type === 'modele' ? { service: avecBlender ? 'blender' : 'meshy' } : type === 'image' ? { service } : {}),
+    ...(nbVariantes > 1 ? { variantes: nbVariantes } : { variantes: undefined }),
+  };
+  const revs: { id: string; n: number }[] = [];
+  let assetId = d.asset;
+  for (let i = 0; i < nbVariantes; i++) {
+    const r = debutFabrication(projet, {
+      asset: assetId,
+      nom,
+      type,
+      outil,
+      prompt: description || `Image de départ : ${image}`,
+      qui: 'Toi',
+      creation: demande,
+      ...(groupe ? { groupe, variante: LETTRES[i] } : {}),
+    });
+    assetId = r.id;
+    revs.push(r);
+  }
+  const id = revs[0].id;
+  compterUtilisation(d.recette);
 
   const k = `${cleProjet(projet)}|${id}`;
   const arret = new AbortController();
   creations.set(k, arret);
   const etape = (t: string) => envoyer('assets:etape', projet, id, t);
+  // Blender : Sonnet écrit le script à partir de la demande + thème et couleurs de la DA (la forme passe par le style ;
+  // pas d'améliorateur : le brief en tête du script joue ce rôle). Images, Meshy, sons : prompt amélioré par prompts.ts.
+  const ligneDa = ligneDaSimple(projet);
+  // Variantes en parallèle : chaque fichier a son propre nom (sinon deux fabrications prendraient le même).
+  const fabriquerUne = async (texte: string, nomFichier: string, et: (t: string) => void): Promise<Resultat> => {
+    if (avecBlender)
+      return modeliserAvecBlender(
+        projet,
+        nomFichier,
+        ligneDa ? `${texte}\n${ligneDa}` : texte,
+        styleValide(d.style) ? d.style : (styleDuProjet(projet) ?? undefined),
+        arret.signal,
+        et,
+      );
+    if (type === 'modele') {
+      if (image) et('Meshy démarre…');
+      return genererModele(
+        cles.meshy!,
+        { projet, nom: nomFichier, description: texte || undefined, image, textures: d.textures !== false, polygones: Number(d.polygones) || 8000 },
+        arret.signal,
+        et,
+      );
+    }
+    if (type === 'image') {
+      const style = STYLE_CREATION[d.outil];
+      const format = d.outil === 'icone' ? 'carre' : d.outil === 'miniature' ? 'miniature' : (d.format ?? 'carre');
+      return genererImage(
+        cles,
+        {
+          projet,
+          nom: nomFichier,
+          description: style ? `${texte}\n${style}` : texte,
+          format,
+          transparent,
+          nombre: 1,
+          service,
+          prompt: { usage: d.outil === 'icone' ? 'icone' : d.outil === 'miniature' ? 'miniature' : 'image' },
+        },
+        arret.signal,
+        et,
+      );
+    }
+    return genererSon(
+      cles.elevenlabs!,
+      {
+        projet,
+        nom: nomFichier,
+        type: type === 'musique' ? 'musique' : 'effet',
+        description: texte,
+        duree: d.duree ? Number(d.duree) : undefined,
+        instrumental: d.instrumental !== false,
+      },
+      arret.signal,
+      et,
+    );
+  };
   void (async () => {
     try {
-      let r: Resultat;
-      if (avecBlender) {
-        r = await modeliserAvecBlender(projet, nom, description, styleValide(d.style) ? d.style : (styleDuProjet(projet) ?? undefined), arret.signal, etape);
-      } else if (type === 'modele') {
-        etape('Meshy démarre…');
-        r = await genererModele(
-          cles.meshy!,
-          { projet, nom, description: description || undefined, image, textures: d.textures !== false, polygones: Number(d.polygones) || 8000 },
-          arret.signal,
-          etape,
-        );
-      } else if (type === 'image') {
-        etape(`${service === 'openai' ? 'OpenAI' : 'Gemini'} dessine l’image…`);
-        const style = STYLE_CREATION[d.outil];
-        const format = d.outil === 'icone' ? 'carre' : d.outil === 'miniature' ? 'miniature' : (d.format ?? 'carre');
-        r = await genererImage(
-          cles,
-          { projet, nom, description: style ? `${description}\n${style}` : description, format, transparent, nombre: 1, service },
-          arret.signal,
-        );
-      } else {
-        etape(`ElevenLabs compose ${type === 'musique' ? 'la musique' : 'le bruitage'}…`);
-        r = await genererSon(
-          cles.elevenlabs!,
-          {
-            projet,
-            nom,
-            type: type === 'musique' ? 'musique' : 'effet',
-            description,
-            duree: d.duree ? Number(d.duree) : undefined,
-            instrumental: d.instrumental !== false,
-          },
-          arret.signal,
-        );
+      let textes = [description];
+      if (groupe) {
+        etape('Haiku écrit les variantes…');
+        const v = await ecrireVariantes(projet, demande, nbVariantes, arret.signal);
+        textes = v.textes;
+        if (v.note) console.error('[variantes]', v.note);
+        textes.forEach((tx, i) => i > 0 && tx !== description && changerConsigne(projet, id, revs[i].n, tx));
       }
-      finFabrication(projet, id, n, { fichier: r.fichiers[0], miniature: type === 'modele' ? r.fichiers[1] : undefined });
-      marquerValide(projet, id, n);
+      await Promise.all(
+        revs.map(async ({ n }, i) => {
+          try {
+            const r = await fabriquerUne(
+              textes[i] ?? description,
+              groupe ? `${nom} ${LETTRES[i]}` : nom,
+              groupe ? (t) => t && etape(`${LETTRES[i]} · ${t}`) : etape,
+            );
+            finFabrication(projet, id, n, {
+              fichier: r.fichiers[0],
+              miniature: type === 'modele' ? r.fichiers[1] : undefined,
+              promptEnvoye: r.prompt?.ameliore ? r.prompt.prompt : undefined,
+            });
+            marquerValide(projet, id, n);
+          } catch (e) {
+            finFabrication(projet, id, n, { erreur: (e as Error).message });
+          }
+        }),
+      );
     } catch (e) {
-      finFabrication(projet, id, n, { erreur: (e as Error).message });
+      // Arrêté pendant l'écriture des variantes : aucune fabrication n'a commencé.
+      for (const { n } of revs) finFabrication(projet, id, n, { erreur: (e as Error).message });
     } finally {
       creations.delete(k);
       etape('');
     }
   })();
-  return { id, n };
+  return revs[0];
 }
 
 /**
@@ -148,7 +229,13 @@ async function modeliserAvecBlender(
   let premier: { script: string; infos: InfosModelisation } | undefined; // modèle réussi mais avec des défauts
   let plantages = 0;
   while (plantages < 3) {
-    etape(!precedent ? 'Claude écrit le script Blender…' : precedent.problemes ? 'Claude corrige les défauts trouvés…' : `Claude corrige le script (essai ${plantages + 1}/3)…`);
+    etape(
+      !precedent
+        ? 'Claude écrit le script Blender…'
+        : precedent.problemes
+          ? 'Claude corrige les défauts trouvés…'
+          : `Claude corrige le script (essai ${plantages + 1}/3)…`,
+    );
     const { script } = await ecrireScriptBlender({ cwd: projet, env: envClaude(), binaire: binaireClaude(), description, style, precedent, signal });
     fs.writeFileSync(fichierScript, script);
     etape('Blender modélise…');

@@ -16,7 +16,7 @@ import type {
   TexteTout,
 } from '../shared/api';
 import { ecrireJson, lireJson } from './fichiersJson';
-import { VARIABLES_ENV } from './services';
+import { VARIABLE_CHATGPT, VARIABLES_ENV } from './services';
 import { listerSkills } from './skills';
 
 /** Dossier du projet en développement (stockage par défaut s'il existe). */
@@ -110,6 +110,9 @@ export function prefsDe(r: ReglagesFichier): Preferences {
     },
     disposition: dispositionDe(p.disposition),
     budgetMois: borne(p.budgetMois, 0, 100000, 0),
+    ameliorerPrompts: p.ameliorerPrompts !== false,
+    routageAuto: p.routageAuto !== false,
+    voieLegere: p.voieLegere === 'haiku' ? 'haiku' : 'sonnet',
   };
 }
 
@@ -248,6 +251,7 @@ export function clesServicesEnv(r: ReglagesFichier): Record<string, string> {
     const cle = s?.actif ? dechiffrer(s.cle) : undefined;
     if (nom && cle) env[nom] = cle;
   }
+  if (r.services?.chatgpt?.actif) env[VARIABLE_CHATGPT] = '1'; // pas de clé : Codex garde sa propre connexion
   return env;
 }
 

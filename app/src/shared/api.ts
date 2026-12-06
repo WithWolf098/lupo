@@ -1,5 +1,6 @@
 // Contrat entre le processus principal (Node) et l'interface (React).
 import type { BaisseStat, ErreurJoueurs, EtatErreurs, EtatStats } from './stats';
+import type { BilanRoutage, ResultatRoutage } from './routage';
 import type { EtatPubs, MiniaturesJeu } from './pubs';
 import type { DatePrevue, DescriptionJeu, EtatAnnonces, RappelAnnonce } from './annonces';
 
@@ -85,6 +86,72 @@ export interface OptionStyle3D {
   image?: string;
 }
 
+// ---------- Direction artistique (DA) du jeu : forme (style 3D) + thème, pour TOUT ce qui se voit ----------
+
+/** DA du projet : forme dans `.logiciel/style3d.json`, le reste dans `.logiciel/da.json`. Complète = forme + thème. */
+export interface DaJeu {
+  forme: Style3D | null;
+  theme: string | null;
+  /** 3 à 6 couleurs #rrggbb (dominante, secondaire, accent, sombre, clair). Vide = l'agent la choisit. */
+  palette: string[];
+  /** Une ou deux phrases : matières, lumière, motifs, police, créatures. */
+  ambiance?: string;
+  /** Écarts voulus par l'utilisateur (« interface futuriste malgré le moyen-âge »). */
+  ecarts?: string;
+}
+/** Proposition de l'agent sur la carte (« Surfer la vague » : d'après le jeu qui monte). */
+export interface PropositionDa {
+  forme?: Style3D;
+  theme?: string;
+  palette?: string[];
+  ambiance?: string;
+  raison?: string;
+}
+/** Thèmes proposés en pastilles sur la carte (le texte libre reste possible). */
+export const THEMES_DA: { nom: string; palette: string[]; ambiance: string }[] = [
+  // Ordre des couleurs = rôles : dominante, secondaire, accent, sombre, clair, (en plus).
+  {
+    nom: 'Moyen-âge',
+    palette: ['#7a5232', '#8f9198', '#a83232', '#2b2622', '#e8d9b5', '#d9a83a'],
+    ambiance: 'bois, pierre, fer forgé, bannières et blasons ; lumière chaude de torches ; police Oswald ou Luckiest Guy ; chevaliers, squelettes, dragons',
+  },
+  {
+    nom: 'Fantasy',
+    palette: ['#5b3fa8', '#3fa86b', '#e8c45a', '#241a3a', '#f2ecff', '#4fc3e8'],
+    ambiance: 'cristaux, runes lumineuses, champignons géants, bois clair ; ciel coloré ; police Fredoka One ; fées, slimes, golems',
+  },
+  {
+    nom: 'Futuriste',
+    palette: ['#2b3040', '#20e0ff', '#ff3dd1', '#14161f', '#e8f0ff'],
+    ambiance: 'métal sombre, verre, bandes lumineuses néon ; nuit ou intérieur ; police Montserrat ou Oswald ; robots, drones',
+  },
+  {
+    nom: 'Espace',
+    palette: ['#3a3f6b', '#7fe3ff', '#ff9a3c', '#0d1030', '#f2f2f7'],
+    ambiance: 'coques de vaisseau, planètes, cratères ; ciel étoilé ; police Montserrat ; aliens, astronautes',
+  },
+  {
+    nom: 'Bonbons',
+    palette: ['#ff7eb6', '#7ed6ff', '#ffe066', '#8a3a6a', '#fff4fa', '#9dff8a'],
+    ambiance: "sucre d'orge, guimauve, glaçage brillant ; lumière douce et vive ; police Fredoka One ; bonbons vivants, oursons",
+  },
+  {
+    nom: 'Horreur',
+    palette: ['#3d4a3f', '#5a5f66', '#8a1c1c', '#1b1d1f', '#c9b98a'],
+    ambiance: 'bois pourri, brouillard épais, lumières rares qui grésillent ; nuit ; police Creepster ; monstres, ombres',
+  },
+  {
+    nom: 'Pirates',
+    palette: ['#8a5a34', '#1f6f8b', '#e8c45a', '#2a1f1a', '#f2e3c2'],
+    ambiance: 'bois de navire, cordages, sable, coffres ; soleil et mer turquoise ; police Luckiest Guy ; pirates, requins, crabes',
+  },
+  {
+    nom: 'Nature',
+    palette: ['#4f9a3a', '#8a6a42', '#f2d04a', '#2e4a2a', '#eaf5d8', '#7fc8e8'],
+    ambiance: 'herbe, arbres, rochers, rivières ; lumière de jour douce ; police Nunito ou Fredoka One ; animaux',
+  },
+];
+
 /** Interface ou modèle 3D fait dans un de mes jeux (onglet Assets), proposé tout seul dans les Inspirations. */
 export interface CreationMonJeu {
   projet: string;
@@ -123,6 +190,8 @@ export interface RevisionAsset {
   qui?: string; // « Claude #2 »
   outil?: string; // meshy, elevenlabs, openai, gemini, fichier…
   prompt?: string;
+  /** Prompt réellement envoyé au service quand Lupo l'a amélioré (anglais, DA du jeu). */
+  promptEnvoye?: string;
   /** Ce que l'agent dit en demandant la validation. */
   message?: string;
   /** « Refaire » : ce qu'il faut changer. */
@@ -132,8 +201,11 @@ export interface RevisionAsset {
   demande?: string;
   /** Calculé à la lecture : un agent attend vraiment la réponse (sinon Lupo a été relancé ou l'agent arrêté). */
   ouverte?: boolean;
-  /** Révision faite avec le bouton « Créer » : sa demande (pour « Nouvelle version »). */
+  /** Demande qui a fabriqué la révision (bouton « Créer » ou outil d'un agent) : pour « Nouvelle version » et « Garder la recette ». */
   creation?: DemandeCreation;
+  /** Variantes lancées ensemble (« Comparer ») : même groupe, lettre A, B, C. */
+  groupe?: string;
+  variante?: string;
 }
 
 export interface AssetProjet {
@@ -676,8 +748,8 @@ export interface DemandeCreation {
   // Images
   format?: 'carre' | 'paysage' | 'portrait';
   transparent?: boolean;
-  /** IA choisie : images 'openai' | 'gemini', 3D 'meshy' | 'blender' (Claude écrit un script Blender). Absente = automatique. */
-  service?: 'openai' | 'gemini' | 'meshy' | 'blender';
+  /** IA choisie : images 'openai' | 'gemini' | 'chatgpt', 3D 'meshy' | 'blender' (Claude écrit un script Blender). Absente = automatique. */
+  service?: 'openai' | 'gemini' | 'chatgpt' | 'meshy' | 'blender';
   /** 3D par Blender : style du modèle (par défaut celui du projet). */
   style?: Style3D;
   // 3D (Meshy)
@@ -687,6 +759,32 @@ export interface DemandeCreation {
   // Sons (ElevenLabs)
   duree?: number;
   instrumental?: boolean;
+  /** Recette utilisée (id), pour la compter. */
+  recette?: string;
+  /** « Comparer » : 2 ou 3 variantes de la description lancées côte à côte (Haiku écrit les autres). */
+  variantes?: number;
+}
+
+/** Réglages d'une demande gardés dans une recette (pas le nom, la description ni l'image de départ). */
+export type ReglagesRecette = Pick<DemandeCreation, 'format' | 'transparent' | 'style' | 'textures' | 'polygones' | 'duree' | 'instrumental'>;
+
+/**
+ * Recette : une consigne qui a bien marché, gardée pour tous les projets (`userData/recettes.json`).
+ * La direction artistique n'y est pas : elle est ajoutée au moment de l'utilisation, d'après le projet.
+ */
+export interface Recette {
+  id: string;
+  nom: string;
+  outil: OutilCreation;
+  /** Description avec {sujet} = ce qui change à chaque fois. */
+  prompt: string;
+  service?: DemandeCreation['service'];
+  reglages: ReglagesRecette;
+  /** Asset d'où vient la recette ; `image` = vignette copiée dans userData/recettes/. */
+  exemple?: { projet: string; nomProjet: string; asset: string; revision: number; image?: string };
+  cree: string;
+  modifie?: string;
+  utilisations?: number;
 }
 
 /** Services de génération activés (clé enregistrée) pour le bouton « Créer ». */
@@ -695,6 +793,8 @@ export interface OutilsCreation {
   elevenlabs: boolean;
   openai: boolean;
   gemini: boolean;
+  /** Images avec l'abonnement ChatGPT (par Codex). */
+  chatgpt: boolean;
   /** Blender trouvé sur le PC (la 3D « Blender » : Claude écrit le script, Blender modélise). */
   blender: boolean;
 }
@@ -797,6 +897,12 @@ export interface Preferences {
   disposition: Disposition;
   /** Clé API : budget Claude par mois en dollars (0 = aucun) ; sert de maximum à la jauge de dépense. */
   budgetMois: number;
+  /** Images, 3D Meshy, sons : Haiku réécrit la demande en un prompt structuré (anglais, DA du jeu) avant l'envoi. */
+  ameliorerPrompts: boolean;
+  /** Choix automatique : questions générales → réponse rapide sans outils ; le reste → agent, avec un effort adapté au message. */
+  routageAuto: boolean;
+  /** Modèle de la voie rapide. */
+  voieLegere: 'sonnet' | 'haiku';
 }
 
 /** Panneau ouvert à droite de l'espace d'un projet. */
@@ -964,6 +1070,9 @@ export const PREFERENCES_DEFAUT: Preferences = {
   dictee: { moteur: 'local', modele: 'base' },
   disposition: DISPOSITION_DEFAUT,
   budgetMois: 0,
+  ameliorerPrompts: true,
+  routageAuto: true,
+  voieLegere: 'sonnet',
 };
 
 export interface InfoSkill {
@@ -971,6 +1080,20 @@ export interface InfoSkill {
   titre: string;
   resume: string;
   actif: boolean;
+  /** Skill écrit pour l'utilisateur (« En faire un skill » sur une recette), gardé dans userData/skills-perso. */
+  perso?: boolean;
+  /** Recette d'où vient le skill perso. */
+  recette?: string;
+}
+
+/** Skill perso à relire / modifier avant de le garder (SKILL.md complet, frontmatter compris). */
+export interface PropositionSkill {
+  /** Id du skill (dossier) : présent si le skill existe déjà. */
+  id?: string;
+  titre: string;
+  resume: string;
+  contenu: string;
+  recette?: string;
 }
 
 /** Projets ouverts en onglets (dans l'ordre) et celui affiché : rouverts au lancement. */
@@ -1119,7 +1242,7 @@ export const EQUIPES_DEFAUT: Equipe[] = [
 
 // ---------- Services externes (assistant de premier lancement) ----------
 
-export type IdService = 'blender' | 'studio' | 'roblox' | 'meshy' | 'elevenlabs' | 'freesound' | 'openai' | 'gemini' | 'youtube' | 'geminiVideo';
+export type IdService = 'blender' | 'studio' | 'roblox' | 'meshy' | 'elevenlabs' | 'freesound' | 'openai' | 'chatgpt' | 'gemini' | 'youtube' | 'geminiVideo';
 export type CategorieService = 'ia' | 'modele' | 'son' | 'image' | 'recherche';
 
 export interface InfoService {
@@ -1127,8 +1250,8 @@ export interface InfoService {
   categorie: CategorieService;
   nom: string;
   description: string;
-  /** 'cle' = clé API à coller ; 'local' = logiciel installé sur ce PC ; 'bientot' = pas encore branché. */
-  connexion: 'cle' | 'local' | 'bientot';
+  /** 'cle' = clé API à coller ; 'local' = logiciel installé sur ce PC ; 'codex' = compte ChatGPT par Codex ; 'bientot' = pas encore branché. */
+  connexion: 'cle' | 'local' | 'codex' | 'bientot';
   lienCle?: string;
   recommande?: boolean;
 }
@@ -1193,6 +1316,14 @@ export const SERVICES: InfoService[] = [
     lienCle: 'https://platform.openai.com/api-keys',
   },
   {
+    id: 'chatgpt',
+    categorie: 'image',
+    nom: 'ChatGPT (abonnement)',
+    description:
+      'Les mêmes images (gpt-image) avec ton abonnement ChatGPT Plus ou plus, sans payer à l’image. Lupo passe par Codex, l’outil officiel d’OpenAI ; ta connexion reste dans Codex. Plus lent : 1 à quelques minutes par image.',
+    connexion: 'codex',
+  },
+  {
     id: 'gemini',
     categorie: 'image',
     nom: 'Google Gemini',
@@ -1235,6 +1366,10 @@ export interface Detections {
   claudeConnecte: boolean;
   /** node.exe trouvé (obligatoire pour compiler les jeux TypeScript avec roblox-ts). */
   node?: string;
+  /** Codex (OpenAI) installé sur ce PC : sert aux images avec l'abonnement ChatGPT. */
+  codex?: string;
+  /** Connexion de Codex : compte ChatGPT, clé API, ou aucune. */
+  codexConnexion?: 'chatgpt' | 'cle' | 'non';
 }
 
 export interface ResultatTest {
@@ -1488,6 +1623,8 @@ export type EvenementClaude =
       style?: Style3D | null;
       styles?: OptionStyle3D[];
     }
+  /** Outil choisir_da : direction artistique du jeu (forme + thème), avant la 1re création visuelle. */
+  | { t: 'da'; demande: string; pour: string; da: DaJeu; proposition?: PropositionDa; styles: OptionStyle3D[] }
   /** Demande de validation d'un asset (outil demander_validation) : réponse dans le chat ou l'onglet Assets. */
   | { t: 'validation'; demande: string; asset: string; revision: number; nom: string; type: TypeAssetProjet; message?: string; image?: string }
   | { t: 'validationRepondue'; demande: string; statut: string }
@@ -1506,7 +1643,8 @@ export type ReponsePermission =
   | { demande: string; decision: 'autoriser' | 'autoriserSession' | 'refuser' }
   | { demande: string; decision: 'repondre'; reponses: Record<string, string> }
   | { demande: string; decision: 'choisir'; index: number | null } // null = « Générer une autre »
-  | { demande: string; decision: 'exemple'; exemple: string | null; mode: ModeExemple; details?: string; style?: ChoixStyle3D };
+  | { demande: string; decision: 'exemple'; exemple: string | null; mode: ModeExemple; details?: string; style?: ChoixStyle3D }
+  | { demande: string; decision: 'da'; forme: Style3D; theme: string; palette?: string[]; ambiance?: string; ecarts?: string };
 
 /** Style choisi sur la carte des exemples (modèle 3D). */
 export interface ChoixStyle3D {
@@ -1713,8 +1851,8 @@ export interface GenerationEditeur {
   format: 'carre' | 'paysage' | 'portrait';
   transparent: boolean;
   nombre: number;
-  service?: 'openai' | 'gemini';
-  /** PNG du calque choisi, comme image de départ (Gemini seulement). */
+  service?: 'openai' | 'gemini' | 'chatgpt';
+  /** PNG du calque choisi, comme image de départ (Gemini ou ChatGPT). */
   reference?: Uint8Array;
 }
 
@@ -2024,6 +2162,26 @@ export interface Api {
   creerAsset(projet: string, d: DemandeCreation): Promise<{ id: string; n: number }>;
   /** Arrête une fabrication lancée avec « Créer ». */
   annulerCreation(projet: string, id: string): Promise<void>;
+  // Recettes (consignes gardées, communes à tous les projets)
+  listerRecettes(): Promise<Recette[]>;
+  /** « Garder la recette » : Haiku propose un nom et la consigne avec {sujet} (rien n'est encore gardé). */
+  preparerRecette(projet: string, asset: string, revision: number): Promise<{ nom: string; prompt: string; outil: OutilCreation }>;
+  garderRecette(projet: string, asset: string, revision: number, r: { nom: string; prompt: string }): Promise<Recette>;
+  modifierRecette(id: string, r: { nom?: string; prompt?: string }): Promise<Recette>;
+  supprimerRecette(id: string): Promise<void>;
+  /** Vignette de l'exemple en data URL (null = pas d'image). */
+  imageRecette(id: string): Promise<string | null>;
+  surRecettes(cb: () => void): () => void;
+  // Skills perso (« En faire un skill » sur une recette ; communs à tous les projets, jamais dans un projet)
+  listerSkills(): Promise<InfoSkill[]>;
+  /** Sonnet écrit le skill d'une recette (rien n'est gardé) ; un skill déjà fait pour cette recette est réécrit. */
+  ecrireSkillRecette(projet: string, recette: string): Promise<PropositionSkill>;
+  arreterSkillRecette(): Promise<void>;
+  lireSkillPerso(id: string): Promise<PropositionSkill>;
+  /** Garde le skill (remplace celui de même id) ; vaut pour les nouveaux agents. Renvoie son id. */
+  garderSkillPerso(p: PropositionSkill): Promise<string>;
+  supprimerSkillPerso(id: string): Promise<Reglages>;
+  surSkills(cb: () => void): () => void;
   surAssetsProjet(cb: (projet: string) => void): () => void;
   /** Un asset publié vient d'être refusé par la modération de Roblox. */
   surModerationAsset(cb: (m: { projet: string; nom: string; etat: EtatModeration }) => void): () => void;
@@ -2085,8 +2243,8 @@ export interface Api {
   detourerNatif(entree: Float32Array, n: number): Promise<{ donnees: Float32Array; dims: number[] }>;
   /** Agrandit ×4 une image RGB (3 octets / pixel, 1024 px de côté au plus) avec Real-ESRGAN. */
   agrandirImage(rgb: Uint8Array, l: number, h: number): Promise<Uint8Array>;
-  /** Bouton « Générer » de l'éditeur d'images : data URL PNG des images faites (OpenAI / Gemini). */
-  genererImageEditeur(projet: string, d: GenerationEditeur): Promise<string[]>;
+  /** Bouton « Générer » de l'éditeur d'images : data URL PNG des images faites + prompt envoyé s'il a été amélioré. */
+  genererImageEditeur(projet: string, d: GenerationEditeur): Promise<{ images: string[]; prompt?: string }>;
   surTelechargementModele(cb: (qualite: QualiteDetourage, recu: number, total: number) => void): () => void;
   /** Un agent veut retoucher une image : l'interface fabrique et répond. */
   surDemandeRetouche(cb: (id: string, d: DemandeRetouche) => void): () => void;
@@ -2104,10 +2262,7 @@ export interface Api {
   /** Fenêtre « Enregistrer sous » puis écriture ; renvoie le chemin choisi, ou null si annulé. `base64` = contenu binaire. */
   exporter(projet: string, nom: string, extension: string, contenu: string, base64: boolean): Promise<string | null>;
   // Terminaux (id unique pour tous les projets ouverts)
-  creerTerminal(
-    id: string,
-    opts: { projet: string; commande?: 'rojo' | 'typescript' | 'claude'; sessionId?: string },
-  ): Promise<void>;
+  creerTerminal(id: string, opts: { projet: string; commande?: 'rojo' | 'typescript' | 'claude'; sessionId?: string }): Promise<void>;
   ecrireTerminal(id: string, donnees: string): void;
   redimTerminal(id: string, cols: number, lignes: number): void;
   fermerTerminal(id: string): void;
@@ -2139,6 +2294,14 @@ export interface Api {
   changerMode(projet: string, agent: string, mode: ModePermission): Promise<void>;
   changerModele(projet: string, agent: string, modele: string): Promise<void>;
   changerEffort(projet: string, agent: string, effort: string): Promise<void>;
+  /** Choix automatique : route un message tapé dans le chat (règles, Haiku si flou) ; réponse rapide si c'est une discussion. */
+  routerMessage(projet: string, agent: string, m: { texte: string; historique: string; jointes: boolean; dernierAgent?: string }): Promise<ResultatRoutage>;
+  /** Bouton Stop pendant le routage. */
+  annulerRoutage(projet: string, agent: string): Promise<void>;
+  /** « Passer à l'agent complet » sous une réponse rapide (noté dans le journal du routage). */
+  noterCorrectionRoutage(texte: string): Promise<void>;
+  /** Bilan du journal du routage (Réglages → Agents). */
+  bilanRoutage(jours?: number): Promise<BilanRoutage>;
   repondrePermission(projet: string, agent: string, r: ReponsePermission): void;
   surClaude(cb: (projet: string, agent: string, ev: EvenementClaude) => void): () => void;
   // Historique des conversations (enregistré dans le projet)
@@ -2185,6 +2348,9 @@ export interface Api {
   preparerClaude(action: 'installer' | 'connecter' | 'node'): Promise<void>;
   /** Déconnecte Claude Code du compte actuel (pour se reconnecter avec un autre). */
   deconnecterClaude(): Promise<void>;
+  /** Fenêtre PowerShell : installer Codex (OpenAI) ou le connecter au compte ChatGPT (images avec l'abonnement). */
+  preparerCodex(action: 'installer' | 'connecter'): Promise<void>;
+  deconnecterCodex(): Promise<void>;
   /** Usage de l'abonnement Claude (5 h + semaine) ; `null` si indisponible (clé API, hors ligne, pas connecté). */
   usageClaude(): Promise<UsageClaude | null>;
   /** Change une ou plusieurs préférences. */

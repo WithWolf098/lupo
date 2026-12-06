@@ -1,6 +1,6 @@
 // Onglet Images (éditeur d'images) : documents à calques du projet, ouverture d'images, rangement dans la
 // Bibliothèque (+ Roblox), export multi-tailles, modèles de retrait du fond, outil retoucher_image des agents.
-import { app, dialog, ipcMain } from 'electron';
+import { app, dialog, ipcMain, nativeImage } from 'electron';
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
@@ -432,6 +432,53 @@ export async function detourerNatif(entree: Float32Array, n: number): Promise<{ 
   return { donnees: new Float32Array(t.data), dims: t.dims.map(Number) };
 }
 
+/**
+ * Retire le fond d'un PNG sans l'interface (BiRefNet, comme « Retirer le fond » haute qualité de l'éditeur) :
+ * pour les images demandées sur fond transparent qu'une IA a rendues opaques. Télécharge le modèle au premier usage.
+ * Les bitmaps d'Electron sont en BGRA prémultiplié : le masque multiplie les 4 canaux.
+ */
+export async function retirerFondPng(png: Buffer, etape: (texte: string) => void = () => {}): Promise<Buffer> {
+  if (!infosModele('haute').present) etape('Téléchargement du modèle de détourage (224 Mo, une seule fois)…');
+  await preparerModele('haute');
+  etape('Lupo retire le fond…');
+  const im = nativeImage.createFromBuffer(png);
+  if (im.isEmpty()) throw new Error('Image illisible.');
+  const { width: w, height: h } = im.getSize();
+  const n = 1024;
+  const petit = im.resize({ width: n, height: n, quality: 'best' }).toBitmap();
+  const moyenne = [0.485, 0.456, 0.406];
+  const ecart = [0.229, 0.224, 0.225];
+  const entree = new Float32Array(3 * n * n);
+  for (let i = 0; i < n * n; i++) {
+    const a = petit[i * 4 + 3] / 255;
+    const rgb = [petit[i * 4 + 2], petit[i * 4 + 1], petit[i * 4]];
+    for (let k = 0; k < 3; k++) entree[k * n * n + i] = ((rgb[k] + 255 * (1 - a)) / 255 - moyenne[k]) / ecart[k]; // transparent vu comme blanc
+  }
+  const { donnees: v, dims } = await detourerNatif(entree, n);
+  const mh = Number(dims[dims.length - 2]);
+  const mw = Number(dims[dims.length - 1]);
+  let min = Infinity;
+  let max = -Infinity;
+  for (let i = 0; i < mw * mh; i++) {
+    if (v[i] < min) min = v[i];
+    if (v[i] > max) max = v[i];
+  }
+  const sigmoide = min < -0.01 || max > 1.01;
+  const m = Buffer.alloc(mw * mh * 4);
+  for (let i = 0; i < mw * mh; i++) {
+    const a = Math.round(Math.min(1, Math.max(0, sigmoide ? 1 / (1 + Math.exp(-v[i])) : v[i])) * 255);
+    m[i * 4] = m[i * 4 + 1] = m[i * 4 + 2] = a;
+    m[i * 4 + 3] = 255;
+  }
+  const masque = nativeImage.createFromBitmap(m, { width: mw, height: mh }).resize({ width: w, height: h, quality: 'best' }).toBitmap();
+  const px = im.toBitmap();
+  for (let i = 0; i < w * h; i++) {
+    const f = masque[i * 4] / 255;
+    for (let k = 0; k < 4; k++) px[i * 4 + k] = Math.round(px[i * 4 + k] * f);
+  }
+  return nativeImage.createFromBitmap(px, { width: w, height: h }).toPNG();
+}
+
 // ---------- Agrandir une image (Real-ESRGAN General x4v3, BSD-3, export ONNX de Qualcomm AI Hub) ----------
 // Entrée fixe 1×3×128×128 (RGB 0–1) → 1×3×512×512 : l'image est découpée en tuiles qui se chevauchent un peu.
 
@@ -675,11 +722,11 @@ export function brancherIpcImages(): void {
 }
 
 /**
- * Bouton « Générer » de l'éditeur d'images : OpenAI / Gemini (clés des Réglages), image(s) faites dans un dossier
- * temporaire puis rendues en data URL (rien n'est écrit dans le projet). `reference` = PNG d'un calque (Gemini).
+ * Bouton « Générer » de l'éditeur d'images : OpenAI / Gemini (clés des Réglages) ou ChatGPT (abonnement, par Codex),
+ * image(s) faites dans un dossier temporaire puis rendues en data URL (rien n'est écrit dans le projet).
+ * `reference` = PNG d'un calque (Gemini ou ChatGPT).
  */
-async function genererPourEditeur(projet: string, d: GenerationEditeur): Promise<string[]> {
-  void projet;
+async function genererPourEditeur(projet: string, d: GenerationEditeur): Promise<{ images: string[]; prompt?: string }> {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lupo-generer-'));
   try {
     let reference: string | undefined;
@@ -694,10 +741,15 @@ async function genererPourEditeur(projet: string, d: GenerationEditeur): Promise
       format: (['carre', 'paysage', 'portrait'] as const).find((f) => f === d.format) ?? 'carre',
       transparent: !!d.transparent,
       nombre: Math.min(4, Math.max(1, Math.round(d.nombre || 1))),
-      service: d.service === 'openai' || d.service === 'gemini' ? d.service : undefined,
+      service: d.service === 'openai' || d.service === 'gemini' || d.service === 'chatgpt' ? d.service : undefined,
       reference,
+      // Images faites dans un dossier temporaire : la DA vient du vrai projet.
+      prompt: { projet },
     });
-    return r.fichiers.map((f) => `data:image/png;base64,${fs.readFileSync(f).toString('base64')}`);
+    return {
+      images: r.fichiers.map((f) => `data:image/png;base64,${fs.readFileSync(f).toString('base64')}`),
+      prompt: r.prompt?.ameliore ? r.prompt.prompt : undefined,
+    };
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

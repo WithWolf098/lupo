@@ -16,7 +16,21 @@ import { definirBadgeJeuRelie, definirJeuRelie, etatJeuxRelies, propagerJeuxReli
 import { apercuRestauration, changementsVersion, contenuVersion, creerVersion, listerVersions, restaurerVersion } from './versions';
 import { listerAssetsProjet, publierAsset, repondreAsset, restaurerAsset, supprimerAssetProjet } from './assets';
 import { cleRobloxCompte, lireReglagesFichier } from './reglages';
-import { ajouterFreesound, apercuFreesound, chercherFreesound, chercherSonsRoblox, choisirSonPc, creerSonBibli, ecrireSons, envoyerSonPc, etatSons, lireSonLocal, preparerSons, sonRoblox, usagesSons } from './sons';
+import {
+  ajouterFreesound,
+  apercuFreesound,
+  chercherFreesound,
+  chercherSonsRoblox,
+  choisirSonPc,
+  creerSonBibli,
+  ecrireSons,
+  envoyerSonPc,
+  etatSons,
+  lireSonLocal,
+  preparerSons,
+  sonRoblox,
+  usagesSons,
+} from './sons';
 import {
   apercu,
   ecrireReglagesModele,
@@ -30,6 +44,7 @@ import {
 } from './modeles3d';
 import { clesGenerationReglages, creations, creerAssetManuel } from './creerAsset';
 import { surveillerApresPublication } from './ipcErreurs';
+import { garderRecette, imageRecette, listerRecettes, modifierRecette, preparerRecette, supprimerRecette } from './recettes';
 import { TYPES_IMAGE, choisirSortie, cleProjet, dansProjet, envoyer, etat, projetOuvert } from './etat';
 
 export function brancherIpcJeu(): void {
@@ -109,9 +124,25 @@ export function brancherIpcJeu(): void {
   });
   h('assets:outilsCreation', async () => {
     const c = clesGenerationReglages();
-    return { meshy: !!c.meshy, elevenlabs: !!c.elevenlabs, openai: !!c.openai, gemini: !!c.gemini, blender: !!etat.blender && !!(await etat.blender.chemin()) };
+    return {
+      meshy: !!c.meshy,
+      elevenlabs: !!c.elevenlabs,
+      openai: !!c.openai,
+      gemini: !!c.gemini,
+      chatgpt: !!c.chatgpt,
+      blender: !!etat.blender && !!(await etat.blender.chemin()),
+    };
   });
   h('assets:creer', (_e, chemin: string, d: DemandeCreation) => creerAssetManuel(projetOuvert(chemin), d));
+  // Recettes (communes à tous les projets)
+  h('recettes:liste', () => listerRecettes());
+  h('recettes:preparer', (_e, chemin: string, asset: string, n: number) => preparerRecette(projetOuvert(chemin), String(asset), Number(n)));
+  h('recettes:garder', (_e, chemin: string, asset: string, n: number, r: { nom: string; prompt: string }) =>
+    garderRecette(projetOuvert(chemin), String(asset), Number(n), { nom: String(r?.nom ?? ''), prompt: String(r?.prompt ?? '') }),
+  );
+  h('recettes:modifier', (_e, id: string, r: { nom?: string; prompt?: string }) => modifierRecette(String(id), r ?? {}));
+  h('recettes:supprimer', (_e, id: string) => supprimerRecette(String(id)));
+  h('recettes:image', (_e, id: string) => imageRecette(String(id)));
   // Onglet Sons
   h('sons:etat', (_e, chemin: string) => etatSons(projetOuvert(chemin)));
   h('sons:ecrire', (_e, chemin: string, sons: unknown) => ecrireSons(projetOuvert(chemin), sons));

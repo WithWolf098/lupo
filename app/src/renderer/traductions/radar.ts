@@ -173,6 +173,8 @@ export const EN_RADAR: Record<string, string> = {
   'croissance sur 7 jours {c}': '7-day growth {c}',
   'élan ×{e}': 'momentum ×{e}',
   '{n} jeux semblables': '{n} similar games',
+  'Quand tu commenceras le visuel (map, interfaces, modèles), propose-moi une direction artistique proche de ce qui plaît dans ce jeu (choisir_da avec une proposition : forme, thème, couleurs) ; je validerai ou changerai.':
+    'When you start the visuals (map, interfaces, models), suggest an art direction close to what players like in this game (choisir_da with a proposal: shape, theme, colors); I will confirm or change it.',
   'Charge lupo:analyser-idee. Le radar de Lupo a repéré « {nom} » (id {id} : {chiffres}). Analyse cette tendance avec marche_roblox (phase, concurrents, part du n°1), comprends pourquoi les joueurs l’aiment avec videos_youtube (vidéos du jeu : commentaires, et regarder la plus parlante), fais la fiche idée, puis propose-moi un plan pour sortir vite une version qui a une vraie différence.':
     'Load lupo:analyser-idee. Lupo’s radar spotted “{nom}” (id {id}: {chiffres}). Analyze this trend with marche_roblox (phase, competitors, #1’s share), find out why players love it with videos_youtube (videos of the game: comments, and watch the most telling one), write the idea sheet, then suggest a plan to quickly ship a version with a real difference.',
   'Un agent analyse cette tendance (concurrents, phase, alternatives, noms) et te propose un plan pour sortir vite une version différente.':

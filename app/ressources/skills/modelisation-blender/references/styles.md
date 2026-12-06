@@ -1,6 +1,6 @@
 # Styles 3D du jeu
 
-Chaque projet a **un** style 3D (noté par Lupo dans `.logiciel/style3d.json`, rappelé dans tes consignes) : tous les modèles du jeu le suivent, pour que le jeu reste cohérent. Il est choisi sur la carte de `chercher_exemples` au premier modèle 3D, ou avec `definir_style` si l'utilisateur le demande. Un modèle « pour ce modèle seulement » peut en avoir un autre : suis ce que dit la réponse de `chercher_exemples`.
+Chaque projet a **un** style 3D (noté par Lupo dans `.logiciel/style3d.json`, rappelé dans tes consignes) : c'est la **forme** de la direction artistique (DA) du jeu, et tous les modèles du jeu la suivent, pour que le jeu reste cohérent. Elle est choisie avec le thème sur la carte de `choisir_da` avant la première création visuelle, ou changée avec `definir_da` si l'utilisateur le demande. Les couleurs du modèle viennent de la palette de la DA (nuances permises) et ses détails du thème (bois et fer en moyen-âge, métal et bandes lumineuses en futuriste). Un modèle « pour ce modèle seulement » peut avoir un autre style : suis ce que dit la réponse de `chercher_exemples`.
 
 Les règles d'un style **passent avant** celles du SKILL.md (biseaux, ombrage, matériaux). Le reste du skill s'applique toujours : brief, pièces nommées en anglais, rien ne flotte, posé au sol, avant vers -Y, contrôle et planche.
 

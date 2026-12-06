@@ -369,9 +369,11 @@ input:focus, textarea:focus { border-color: var(--accent); }
 .manuels-synchro .type-manuel.supprime { color: var(--danger); }
 .manuels-synchro .chemin-manuel { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--code); color: var(--attenue); }
 .menu-synchro .manuels-synchro button { justify-content: center; border: 1px solid color-mix(in srgb, var(--attente) 45%, transparent); color: var(--attente); }
-.barre-etat > span.attenue { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: calc(50% - 200px); }
-.barre-etat { position: relative; }
-.jauges-usage { position: absolute; left: 50%; top: 0; bottom: 0; transform: translateX(-50%); display: flex; align-items: center; gap: 16px; pointer-events: none; }
+/* Gauche et droite se partagent la place à égalité (jauges centrées) ; la gauche ne rétrécit jamais sous son contenu : elle pousse les jauges au lieu de passer dessous. */
+.barre-etat-gauche, .barre-etat-droite { flex: 1 1 0; display: flex; align-items: center; gap: 2px; }
+.barre-etat-droite { min-width: 0; justify-content: flex-end; }
+.barre-etat-droite > span.attenue { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: 12px; }
+.jauges-usage { flex: none; display: flex; align-items: center; gap: 16px; margin: 0 8px; }
 .jauge-usage { --c: var(--accent); display: inline-flex; align-items: center; gap: 7px; color: var(--attenue); white-space: nowrap; pointer-events: auto; cursor: default; }
 .jauge-usage.orange { --c: var(--attente); }
 .jauge-usage.rouge { --c: var(--danger); }
@@ -382,11 +384,6 @@ input:focus, textarea:focus { border-color: var(--accent); }
 .jauges-usage.ancien .jauge-usage { opacity: 0.6; }
 .jauge-usage.inconnue .jauge-pct { color: var(--attenue); }
 @media (max-width: 1100px) { .jauge-usage .jauge-piste { width: 56px; } .jauges-usage { gap: 10px; } }
-/* Fenêtre étroite : les jauges centrées passeraient sur le voyant Studio → elles reprennent leur place dans la rangée. */
-@media (max-width: 1250px) {
-  .jauges-usage { position: static; transform: none; flex: none; margin-left: 8px; }
-  .barre-etat > span.attenue { max-width: none; margin-left: 12px; }
-}
 @media (max-width: 900px) { .jauges-usage { display: none; } }
 .budget-claude { display: flex; flex-direction: column; gap: 4px; margin: 10px 0 0 26px; }
 .budget-claude label { display: flex; align-items: center; gap: 8px; }
@@ -832,6 +829,16 @@ audio { width: 100%; height: 32px; }
 .bouton-repartir:hover { color: var(--accent-fort); border-color: var(--accent); transform: scale(1.06); }
 .msg-user.msg-fiche { border-style: dashed; color: var(--attenue); font-style: italic; }
 .msg-user.msg-pendant { border-style: dashed; border-color: color-mix(in srgb, var(--accent) 45%, var(--bord)); }
+/* Choix automatique : effort donné au message (sous la bulle), réponse rapide (modèle léger sans outils). */
+.msg-route { display: block; margin-top: 3px; font-size: 10.5px; color: var(--attenue); text-align: right; white-space: nowrap; cursor: default; }
+.msg-rapide { border-left: 2px solid color-mix(in srgb, var(--accent) 40%, transparent); padding-left: 10px; }
+.msg-rapide.corrige { opacity: 0.55; }
+.pied-rapide { display: flex; align-items: center; gap: 10px; margin-top: 2px; font-size: 11px; color: var(--attenue); cursor: default; }
+.lien-rapide { padding: 0; border: 0; background: none; color: var(--accent); font-size: 11px; cursor: pointer; }
+.lien-rapide:hover { color: var(--accent-fort); text-decoration: underline; }
+.bouton-plus-effort { padding: 2px 9px; font-size: 12px; background: var(--panneau-2); border: 1px solid transparent; border-radius: 999px; color: var(--attenue); }
+.bouton-plus-effort:hover { color: var(--texte); }
+.bouton-plus-effort.actif { color: var(--accent-fort); border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: var(--accent-doux); }
 
 /* Conversation longue / cache froid : bandeau au-dessus de la saisie, avec le coût de chaque choix. */
 .bandeau-contexte { flex: none; margin: 6px 10px 0; padding: 6px 8px 8px 12px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); background: color-mix(in srgb, var(--accent) 7%, var(--panneau-2)); animation: respire 0.2s ease-out; }
@@ -942,6 +949,21 @@ audio { width: 100%; height: 32px; }
 .styles-jeu .vignette-image img { object-fit: contain; }
 .style-jeu-ligne { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--attenue); }
 .style-jeu-ligne .bouton { padding: 2px 8px; font-size: 12px; }
+/* Carte « Direction artistique du jeu » (outil choisir_da) */
+.carte-da .vignettes-choix { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
+.carte-da .vignette-image img { object-fit: contain; }
+.carte-da .vignette-choix:hover:not(:disabled) { transform: none; }
+.da-titre { font-size: 12px; font-weight: 600; color: var(--attenue); text-transform: uppercase; letter-spacing: 0.04em; margin-top: 2px; }
+.da-themes { flex-wrap: wrap; }
+.carte-da input { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--bord); background: var(--panneau); color: var(--texte); outline: none; }
+.carte-da input:focus { border-color: var(--accent); }
+.carte-da .bouton.principal { align-self: flex-start; }
+.carte-da .bouton.principal:disabled { opacity: 0.5; cursor: default; }
+.da-proposition { padding: 6px 10px; border-radius: 8px; background: var(--accent-doux); color: var(--texte); font-size: 12.5px; }
+.da-couleurs, .da-repondue { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.da-palette { display: inline-flex; gap: 3px; flex: none; }
+.da-couleur { width: 18px; height: 18px; border-radius: 5px; border: 1px solid rgba(255, 255, 255, 0.18); }
+.da-ecarts { align-self: flex-start; padding: 2px 8px; font-size: 12px; }
 .exemples-mode { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 10px; border: 1px solid var(--bord); background: var(--fond); }
 .exemples-mode .segments { align-self: flex-start; }
 .exemples-mode input { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--bord); background: var(--panneau); color: var(--texte); outline: none; }
@@ -2256,6 +2278,7 @@ input.decoupeur-champ { width: 70px; height: 28px; padding: 0 8px; border-radius
 .img-zone-texte { resize: vertical; min-height: 44px; padding: 6px 8px; border-radius: 8px; font-size: 13px; }
 .bouton-lien { border: none; background: none; padding: 0; color: var(--accent); font-size: 11px; font-family: inherit; letter-spacing: 0; text-transform: none; cursor: pointer; }
 .bouton-lien:hover { text-decoration: underline; }
+.img-dernier-prompt { align-self: flex-start; }
 
 .img-calques { flex: 1 0 auto; border-bottom: none; }
 .img-calques-actions { display: flex; gap: 1px; }
@@ -2898,3 +2921,44 @@ textarea.an-description-texte { min-height: 260px; resize: vertical; line-height
 .an-avenir-nom { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .an-avenir li.prevue .an-avenir-nom { color: var(--accent-fort); font-weight: 600; }
 .an-avenir li.saison .an-avenir-nom { color: var(--attenue); }
+
+/* ---- Recettes (consignes gardées) et comparaison des variantes ---- */
+.recettes-grille { flex: 1; overflow: auto; padding: 16px 18px 24px; display: grid; grid-template-columns: repeat(auto-fill, minmax(440px, 1fr)); gap: 12px; align-content: start; }
+.carte-recette { display: flex; gap: 12px; padding: 10px; border-radius: var(--rayon); border: 1px solid var(--bord); background: var(--panneau); min-width: 0; transition: border-color 0.14s; }
+.carte-recette:hover { border-color: var(--bord-fort); }
+.carte-recette-image { flex: none; width: 92px; height: 92px; border-radius: 9px; overflow: hidden; display: grid; place-items: center; background: radial-gradient(circle at 50% 35%, var(--fond-apercu), var(--fond)); }
+.carte-recette-image img { width: 100%; height: 100%; object-fit: contain; }
+.carte-recette-texte { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.carte-recette-nom { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.carte-recette-infos { font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.carte-recette-consigne { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--texte); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.carte-recette .actions { gap: 6px; margin-top: 3px; }
+.carte-recette .bouton { padding: 3px 10px; font-size: 12px; }
+.carte-recette input, .carte-recette textarea { width: 100%; }
+mark.sujet-recette { background: var(--accent-doux); color: var(--accent-fort); border-radius: 5px; padding: 0 5px; font: 600 11.5px var(--code); }
+.modale.fenetre-recette { width: min(580px, calc(100vw - 32px)); animation: respire 0.2s ease-out; }
+.fenetre-recette h2 { display: inline-flex; align-items: center; gap: 8px; }
+.fenetre-recette textarea { resize: vertical; }
+.recette-prepare { margin: 18px 0; color: var(--attenue); text-align: center; }
+.consigne-recette { margin: 0; padding: 8px 11px; border-radius: 10px; border: 1px dashed var(--bord-fort); background: var(--panneau-2); font-size: 12.5px; line-height: 1.45; white-space: pre-wrap; max-height: 120px; overflow: auto; }
+.lien-discret { align-self: flex-start; padding: 0; border: none; background: none; color: var(--attenue); font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
+.lien-discret:hover { color: var(--texte); }
+.comparer-variantes { overflow: auto; padding: 16px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; align-content: start; }
+.variante { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: var(--rayon); border: 1px solid var(--bord); background: var(--panneau); min-width: 0; transition: border-color 0.14s; }
+.variante:hover { border-color: var(--bord-fort); }
+.variante.choisie { border-color: color-mix(in srgb, var(--accent) 55%, transparent); box-shadow: 0 0 0 1px var(--accent-doux); }
+.variante-tete { display: flex; align-items: center; gap: 8px; }
+.variante-tete .courante { font-style: normal; font-size: 10.5px; font-weight: 600; color: var(--accent-fort); }
+.variante-apercu { aspect-ratio: 1; display: flex; min-height: 0; border-radius: 9px; overflow: hidden; }
+.variante-apercu > * { flex: 1; min-width: 0; }
+.variante-apercu .apercu-asset-image { padding: 10px; }
+.variante-consigne { margin: 0; font-size: 12px; line-height: 1.4; color: var(--attenue); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.variante .actions { gap: 6px; margin-top: auto; }
+/* Skills perso (« En faire un skill » sur une recette) */
+.modale.fenetre-skill { width: min(760px, calc(100vw - 32px)); animation: respire 0.2s ease-out; }
+.fenetre-skill h2 { display: inline-flex; align-items: center; gap: 8px; }
+.fenetre-skill .skill-contenu { resize: vertical; min-height: 220px; max-height: 60vh; font: 12px/1.5 var(--code); white-space: pre-wrap; }
+.espace-flex { flex: 1; }
+.badge-perso { margin-left: 6px; padding: 1px 7px; border-radius: 999px; font: 600 10.5px var(--police); color: var(--accent-fort); background: color-mix(in srgb, var(--accent) 14%, transparent); vertical-align: 1px; }
+.skill-actions { display: flex; gap: 4px; flex: none; }
+.skill-actions .bouton { padding: 2px 8px; font-size: 11.5px; }

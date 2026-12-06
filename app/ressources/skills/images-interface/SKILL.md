@@ -24,7 +24,7 @@ Le code ne fait que **brancher** l'écran dessiné : retrouver les objets par le
 - **Bouton = nom qui commence par `Bouton`** (ou `Button`, `Btn`) : le calque devient un `TextButton` / `ImageButton` (événement `Activated`). Un **groupe** `BoutonAcheter1` (fond + icône + texte) devient un seul bouton cliquable en entier.
 - **Préfère le natif** : rectangles (coins arrondis, dégradé linéaire, contour), cercles, textes et groupes deviennent de vrais objets Roblox (légers, nets à toutes les tailles, texte modifiable par le code et traduisible). Deviennent des **images envoyées sur Roblox** : étoiles / polygones, ombres, flou, masques, modes de fusion, ellipses pas rondes, images. Garde ces effets pour ce qui en vaut la peine (icône, décor), pas pour chaque bouton.
 - Textes qui changent en jeu (prix, argent, minuteur) : **toujours un calque texte natif**, jamais dans une image.
-- Polices : celles de l'outil (Luckiest Guy, Fredoka One, Bangers… — les mêmes existent dans Roblox). Style : voir le skill `lupo:interfaces` (palette courte, une police, espacements multiples de 4, pas de néon).
+- Polices : celles de l'outil (Luckiest Guy, Fredoka One, Bangers… — les mêmes existent dans Roblox). Style : la **direction artistique du jeu** (forme, thème, palette : dans tes consignes) passe en premier ; puis le skill `lupo:interfaces` (palette courte, une police, espacements multiples de 4, pas de néon sauf si la DA le veut).
 
 ## A. Maquette → écran Roblox
 

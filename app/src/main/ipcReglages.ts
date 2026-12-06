@@ -1,19 +1,21 @@
 import { dialog, ipcMain } from 'electron';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { DemandeNotification, Equipe, IdService, ModeAuth, Onglets, Preferences } from '../shared/api';
+import type { DemandeNotification, Equipe, IdService, ModeAuth, Onglets, Preferences, PropositionSkill } from '../shared/api';
 import { afficherNotification, changerSonNotification } from './notifications';
 import { definirBlenderManuel, detecter, testerCle } from './services';
 import { examinerCleRoblox, nomGroupeRoblox } from './roblox';
 import { etatDictee, installerDictee, surEtatDictee, transcrire } from './dictee';
-import { preparerPluginSkills } from './skills';
+import { listerSkills, preparerPluginSkills } from './skills';
+import { ecrireSkillDepuisRecette, garderSkillPerso, lireSkillPerso, supprimerSkillPerso } from './skillsPerso';
 import { ecrireMemoireGlobale, lireMemoire } from './memoire';
 import { chiffrer, cleApi, dechiffrer, ecrireReglagesFichier, equipesDe, lireReglagesFichier, prefsDe, reglagesPublics } from './reglages';
 import { deconnecterClaude, preparerClaude } from './compteClaude';
+import { connexionCodex, deconnecterCodex, preparerCodex, trouverCodex } from './codex';
 import { lireUsageClaude } from './usageClaude';
 import { completerMiniatures, miniaturesRatees } from './modeles3d';
 import { chargerStockage } from './ipcProjets';
-import { envoyer, etat, fermerSession } from './etat';
+import { envoyer, etat, fermerSession, projetOuvert } from './etat';
 
 export function brancherIpcReglages(): void {
   const h = ipcMain.handle.bind(ipcMain);
@@ -58,6 +60,46 @@ export function brancherIpcReglages(): void {
     r.skillsDesactives = [...desactives];
     ecrireReglagesFichier(r);
     etat.pluginSkills = preparerPluginSkills(r.skillsDesactives); // pour les prochains agents
+    return reglagesPublics(r);
+  });
+
+  // Skills perso (« En faire un skill » sur une recette)
+  let ecritureSkill: AbortController | null = null;
+  const refairePlugin = () => {
+    etat.pluginSkills = preparerPluginSkills(lireReglagesFichier().skillsDesactives);
+  };
+  h('skills:liste', () => listerSkills(lireReglagesFichier().skillsDesactives));
+  h('skills:ecrireRecette', async (_e, chemin: string, recette: string) => {
+    ecritureSkill?.abort();
+    const arret = new AbortController();
+    ecritureSkill = arret;
+    try {
+      return await ecrireSkillDepuisRecette(projetOuvert(chemin), String(recette), arret.signal);
+    } finally {
+      if (ecritureSkill === arret) ecritureSkill = null;
+    }
+  });
+  h('skills:arreter', () => ecritureSkill?.abort());
+  h('skills:lire', (_e, id: string) => lireSkillPerso(String(id)));
+  h('skills:garder', (_e, p: PropositionSkill) => {
+    const id = garderSkillPerso({
+      ...(p?.id ? { id: String(p.id) } : {}),
+      titre: String(p?.titre ?? ''),
+      resume: String(p?.resume ?? ''),
+      contenu: String(p?.contenu ?? ''),
+      ...(p?.recette ? { recette: String(p.recette) } : {}),
+    });
+    refairePlugin();
+    return id;
+  });
+  h('skills:supprimer', (_e, id: string) => {
+    supprimerSkillPerso(String(id));
+    const r = lireReglagesFichier();
+    if (r.skillsDesactives?.includes(id)) {
+      r.skillsDesactives = r.skillsDesactives.filter((x) => x !== id);
+      ecrireReglagesFichier(r);
+    }
+    refairePlugin();
     return reglagesPublics(r);
   });
   h('reglages:blender', async (_e, mode: 'choisir' | 'auto') => {
@@ -107,8 +149,13 @@ export function brancherIpcReglages(): void {
   h('reglages:sonNotification', (_e, mode: 'choisir' | 'base') => changerSonNotification(mode === 'choisir' ? 'choisir' : 'base'));
 
   // Services externes
-  h('services:detecter', () => detecter());
+  h('services:detecter', async () => {
+    const [d, codex] = await Promise.all([detecter(), trouverCodex()]);
+    return { ...d, codex: codex?.chemin, codexConnexion: codex ? await connexionCodex(codex) : undefined };
+  });
   h('claude:deconnecter', () => deconnecterClaude());
+  h('codex:preparer', (_e, action: 'installer' | 'connecter') => preparerCodex(action === 'installer' ? 'installer' : 'connecter'));
+  h('codex:deconnecter', () => deconnecterCodex());
   h('claude:usage', () => lireUsageClaude());
   h('reglages:prefs', (_e, m: Partial<Preferences>) => {
     const r = lireReglagesFichier();

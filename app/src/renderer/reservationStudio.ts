@@ -6,7 +6,8 @@ import { api } from './api';
 const VIDE: ReservationStudio = { pilote: null, attente: [] };
 const etats = new Map<string, ReservationStudio>();
 const abonnes = new Set<() => void>();
-const cle = (p: string) => p.replace(/[\\/]+$/, '').toLowerCase();
+// Le main envoie le chemin résolu (barres « \ ») : un projet noté avec « / » doit tomber sur la même clé.
+const cle = (p: string) => p.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
 const demandes = new Set<string>();
 let branche = false;
 

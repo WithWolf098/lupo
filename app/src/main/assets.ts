@@ -321,7 +321,17 @@ function completerMiniature(projet: string, id: string, n: number, fichier: stri
 /** Début d'une génération : la révision apparaît tout de suite « en cours » dans l'onglet Assets. */
 export function debutFabrication(
   projet: string,
-  o: { asset?: string; nom: string; type: TypeAssetProjet; outil: string; prompt?: string; qui?: string; creation?: DemandeCreation },
+  o: {
+    asset?: string;
+    nom: string;
+    type: TypeAssetProjet;
+    outil: string;
+    prompt?: string;
+    qui?: string;
+    creation?: DemandeCreation;
+    groupe?: string;
+    variante?: string;
+  },
 ): { id: string; n: number } {
   const r = ajouterRevision(projet, o, {
     etat: 'en_cours',
@@ -329,13 +339,19 @@ export function debutFabrication(
     prompt: o.prompt?.slice(0, 2000),
     qui: o.qui,
     ...(o.creation ? { creation: o.creation } : {}),
+    ...(o.groupe ? { groupe: o.groupe, variante: o.variante } : {}),
   });
   fabrications.add(`${cle(projet)}|${r.id}|${r.n}`);
   return r;
 }
 
 /** Fin d'une génération : fichier gardé, révision en « brouillon » (ou « échec »). */
-export function finFabrication(projet: string, id: string, n: number, r: { fichier: string; miniature?: string } | { erreur: string }): void {
+export function finFabrication(
+  projet: string,
+  id: string,
+  n: number,
+  r: { fichier: string; miniature?: string; promptEnvoye?: string } | { erreur: string },
+): void {
   let pourMiniature: string | undefined;
   // Retirée des fabrications APRÈS l'écriture : sinon la relecture de la liste la croit « interrompue ».
   try {
@@ -348,6 +364,7 @@ export function finFabrication(projet: string, id: string, n: number, r: { fichi
         return;
       }
       Object.assign(rev, garder(projet, id, n, r.fichier, r.miniature));
+      if (r.promptEnvoye) rev.promptEnvoye = r.promptEnvoye.slice(0, 2000);
       rev.etat = 'brouillon';
       delete rev.erreur;
       if (!rev.miniature) pourMiniature = rev.fichier;
@@ -358,13 +375,26 @@ export function finFabrication(projet: string, id: string, n: number, r: { fichi
   if (pourMiniature) completerMiniature(projet, id, n, abs(projet, pourMiniature));
 }
 
-/** Bouton « Créer » : ce que l'utilisateur fabrique lui-même est directement validé (et devient la révision courante). */
+/**
+ * Bouton « Créer » : ce que l'utilisateur fabrique lui-même est directement validé (et devient la révision courante).
+ * Variante (« Comparer ») : courante seulement s'il n'y en a pas encore ; l'utilisateur choisit ensuite la meilleure.
+ */
 export function marquerValide(projet: string, id: string, n: number): void {
   changer(projet, id, (a) => {
     const r = a.revisions.find((x) => x.n === n);
     if (!r || r.etat !== 'brouillon') return;
     r.etat = 'valide';
-    a.courante = n;
+    if (!r.groupe || !a.courante) a.courante = n;
+  });
+}
+
+/** Variantes : la description écrite par Haiku remplace celle de départ (consigne affichée, « Garder la recette »). */
+export function changerConsigne(projet: string, id: string, n: number, texte: string): void {
+  changer(projet, id, (a) => {
+    const r = a.revisions.find((x) => x.n === n);
+    if (!r) return;
+    r.prompt = texte.slice(0, 2000);
+    if (r.creation) r.creation = { ...r.creation, description: texte.slice(0, 2000) };
   });
 }
 

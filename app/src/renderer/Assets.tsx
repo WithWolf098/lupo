@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import type { AssetProjet, DemandeCreation, EtatRevision, Projet, ReponseAsset, RevisionAsset, TypeAssetProjet } from '../shared/api';
+import type { AssetProjet, DemandeCreation, EtatRevision, Projet, Recette, ReponseAsset, RevisionAsset, TypeAssetProjet } from '../shared/api';
+import { demandeDeRevision } from '../shared/recettes';
+import { FenetreGarderRecette, ListeRecettes, useRecettes } from './Recettes';
 import { magasinDe } from './agents';
 import { api, messageErreur } from './api';
 import { agentPourDemande } from './TableauJeu';
@@ -17,6 +19,7 @@ import {
   IEcran,
   IEtincelle,
   IImage,
+  ILivre,
   IMusique,
   INuageEnvoi,
   IPersonnage,
@@ -57,6 +60,7 @@ const OUTILS: Record<string, string> = {
   elevenlabs: 'ElevenLabs',
   openai: 'OpenAI Images',
   gemini: 'Google Gemini',
+  chatgpt: 'ChatGPT (abonnement)',
   image: 'Génération d’image',
   fichier: 'Fichier fait par l’agent',
 };
@@ -139,6 +143,11 @@ export function Assets({ projet, demande, onMessage }: { projet: Projet; demande
   const [ouvert, setOuvert] = useState<string | null>(null);
   // Fenêtre « Créer » : null = fermée ; sinon la demande de départ (vide = nouvel asset, avec `asset` = nouvelle version).
   const [creer, setCreer] = useState<DemandeCreation | 'nouveau' | null>(null);
+  // « Utiliser » une recette : la fenêtre Créer s'ouvre avec elle.
+  const [recetteCreer, setRecetteCreer] = useState<Recette | undefined>(undefined);
+  // Sous-onglet « Recettes » (consignes gardées, communes à tous les projets).
+  const [vueRecettes, setVueRecettes] = useState(false);
+  const recettes = useRecettes();
 
   // « Voir dans Assets » (carte du chat) : ouvre la page de l'asset.
   useEffect(() => {
@@ -150,9 +159,15 @@ export function Assets({ projet, demande, onMessage }: { projet: Projet; demande
       projet={projet.chemin}
       assets={liste}
       depart={creer === 'nouveau' ? undefined : creer}
-      onFermer={() => setCreer(null)}
+      recetteDepart={recetteCreer}
+      onFermer={() => {
+        setCreer(null);
+        setRecetteCreer(undefined);
+      }}
       onCree={(id) => {
         setCreer(null);
+        setRecetteCreer(undefined);
+        setVueRecettes(false);
         setOuvert(id);
       }}
     />
@@ -169,6 +184,7 @@ export function Assets({ projet, demande, onMessage }: { projet: Projet; demande
           onRetour={() => setOuvert(null)}
           onMessage={onMessage}
           onNouvelleVersion={(d) => setCreer({ ...d, asset: asset.id, nom: asset.nom })}
+          onRecetteGardee={(rc) => onMessage(t('Recette « {nom} » gardée : Assets → Recettes', { nom: rc.nom }))}
         />
         {fenetre}
       </>
@@ -199,40 +215,76 @@ export function Assets({ projet, demande, onMessage }: { projet: Projet; demande
           <IEtincelle width={13} height={13} /> {t('Créer')}
         </button>
         <nav className="assets-onglets">
-          <button className={filtre === 'tout' ? 'actif' : ''} onClick={() => setFiltre('tout')}>
+          <button
+            className={filtre === 'tout' && !vueRecettes ? 'actif' : ''}
+            onClick={() => {
+              setFiltre('tout');
+              setVueRecettes(false);
+            }}
+          >
             {t('Tout')} <em>{liste?.length ?? 0}</em>
           </button>
           {presents.map((ty) => (
-            <button key={ty.id} className={filtre === ty.id ? 'actif' : ''} onClick={() => setFiltre(ty.id)}>
+            <button
+              key={ty.id}
+              className={filtre === ty.id && !vueRecettes ? 'actif' : ''}
+              onClick={() => {
+                setFiltre(ty.id);
+                setVueRecettes(false);
+              }}
+            >
               {ty.icone({ width: 14, height: 14 })} {t(ty.nom)}
             </button>
           ))}
+          <button
+            className={`onglet-recettes ${vueRecettes ? 'actif' : ''}`}
+            onClick={() => setVueRecettes(true)}
+            title={t('Tes consignes gardées, réutilisables dans tous tes jeux')}
+          >
+            <ILivre width={14} height={14} /> {t('Recettes')} <em>{recettes?.length ?? 0}</em>
+          </button>
         </nav>
         <span className="pousse" />
-        <button
-          className={`filtre-a-valider ${roblox === 'oui' ? 'allume' : ''}`}
-          onClick={() => setRoblox((v) => (v === 'oui' ? 'tous' : 'oui'))}
-          title={t('Ne montrer que les assets déjà publiés sur Roblox')}
-        >
-          <span className="point point-roblox" /> {t('Sur Roblox')} <em>{nbSurRoblox}</em>
-        </button>
-        <button
-          className={`filtre-a-valider ${roblox === 'non' ? 'allume' : ''}`}
-          onClick={() => setRoblox((v) => (v === 'non' ? 'tous' : 'non'))}
-          title={t('Ne montrer que les assets pas encore publiés sur Roblox')}
-        >
-          <span className="point" /> {t('Pas sur Roblox')} <em>{nbPasSurRoblox}</em>
-        </button>
-        <button
-          className={`filtre-a-valider ${seulementAValider ? 'allume' : ''} ${nbAValider ? 'attend' : ''}`}
-          onClick={() => setSeulementAValider((v) => !v)}
-          title={t('Ne montrer que les assets qui attendent ta réponse')}
-        >
-          <span className="point" /> {t('À valider')} <em>{nbAValider}</em>
-        </button>
+        {!vueRecettes && (
+          <>
+            <button
+              className={`filtre-a-valider ${roblox === 'oui' ? 'allume' : ''}`}
+              onClick={() => setRoblox((v) => (v === 'oui' ? 'tous' : 'oui'))}
+              title={t('Ne montrer que les assets déjà publiés sur Roblox')}
+            >
+              <span className="point point-roblox" /> {t('Sur Roblox')} <em>{nbSurRoblox}</em>
+            </button>
+            <button
+              className={`filtre-a-valider ${roblox === 'non' ? 'allume' : ''}`}
+              onClick={() => setRoblox((v) => (v === 'non' ? 'tous' : 'non'))}
+              title={t('Ne montrer que les assets pas encore publiés sur Roblox')}
+            >
+              <span className="point" /> {t('Pas sur Roblox')} <em>{nbPasSurRoblox}</em>
+            </button>
+            <button
+              className={`filtre-a-valider ${seulementAValider ? 'allume' : ''} ${nbAValider ? 'attend' : ''}`}
+              onClick={() => setSeulementAValider((v) => !v)}
+              title={t('Ne montrer que les assets qui attendent ta réponse')}
+            >
+              <span className="point" /> {t('À valider')} <em>{nbAValider}</em>
+            </button>
+          </>
+        )}
       </div>
 
-      {liste && !liste.length ? (
+      {vueRecettes ? (
+        <ListeRecettes
+          projet={projet.chemin}
+          onUtiliser={(rc) => {
+            setRecetteCreer(rc);
+            setCreer('nouveau');
+          }}
+          onVoirAsset={(id) => {
+            setVueRecettes(false);
+            setOuvert(id);
+          }}
+        />
+      ) : liste && !liste.length ? (
         <div className="assets-vide">
           <IBoite width={40} height={40} />
           <strong>{t('Aucun asset pour l’instant')}</strong>
@@ -375,12 +427,14 @@ function PageAsset({
   onRetour,
   onMessage,
   onNouvelleVersion,
+  onRecetteGardee,
 }: {
   projet: string;
   a: AssetProjet;
   onRetour: () => void;
   onMessage: (m: string) => void;
   onNouvelleVersion: (d: DemandeCreation) => void;
+  onRecetteGardee: (r: Recette) => void;
 }) {
   const dern = derniere(a);
   const [vue, setVue] = useState<number>(dern?.n ?? a.courante);
@@ -389,6 +443,11 @@ function PageAsset({
   const [travail, setTravail] = useState<string | null>(null);
   const [erreur, setErreur] = useState('');
   const [confirmer, setConfirmer] = useState(false);
+  const [garderRecette, setGarderRecette] = useState(false);
+  // Variantes lancées ensemble (« Comparer ») : affichées côte à côte tant que l'utilisateur ne regarde pas une seule version.
+  const variantes = dern?.groupe ? a.revisions.filter((r) => r.groupe === dern.groupe) : [];
+  const [comparer, setComparer] = useState(true);
+  const enComparaison = comparer && variantes.length > 1;
 
   // Une nouvelle révision arrive : on la montre.
   useEffect(() => {
@@ -401,6 +460,9 @@ function PageAsset({
   const rev = a.revisions.find((r) => r.n === vue) ?? dern;
   const courante = a.revisions.find((r) => r.n === a.courante);
   const demandeOuverte = dern?.etat === 'a_valider' ? dern : undefined;
+  // En comparaison, la recette se garde depuis la version choisie (courante), sinon depuis la révision regardée.
+  const revRecette = enComparaison ? courante : rev;
+  const recettePossible = !!revRecette && revRecette.etat === 'valide' && !!demandeDeRevision(a, revRecette);
 
   async function agir(texte: string, f: () => Promise<unknown>) {
     setTravail(texte);
@@ -444,6 +506,11 @@ function PageAsset({
         </strong>
         <span className="attenue">{t(NOM_TYPE[a.type])}</span>
         <Pastille etat={etatAsset(a)} />
+        {variantes.length > 1 && (
+          <button className="bouton" onClick={() => setComparer((v) => !v)} title={t('Les versions lancées ensemble, côte à côte')}>
+            {enComparaison ? t('Voir une seule version') : t('Comparer les {n} versions', { n: variantes.length })}
+          </button>
+        )}
         {a.roblox && (
           <span
             className="marque-roblox grande"
@@ -464,7 +531,58 @@ function PageAsset({
         )}
       </div>
       <div className="page-asset-corps">
-        <div className="page-asset-apercu">{rev && <Apercu projet={projet} a={a} rev={rev} />}</div>
+        <div className="page-asset-apercu">
+          {enComparaison ? (
+            <div className="comparer-variantes">
+              {variantes.map((r) => (
+                <div key={r.n} className={`variante ${r.n === a.courante ? 'choisie' : ''}`}>
+                  <div className="variante-tete">
+                    <strong>{t('Version {l}', { l: r.variante ?? String(r.n) })}</strong>
+                    {r.n === a.courante ? <em className="courante">{t('choisie')}</em> : r.etat !== 'valide' && <Pastille etat={r.etat} />}
+                  </div>
+                  <div className="variante-apercu">
+                    {a.type === 'modele' && r.etat === 'valide' ? (
+                      <span className="carte-asset-image">
+                        <Vignette projet={projet} a={a} rev={r} />
+                      </span>
+                    ) : (
+                      <Apercu projet={projet} a={a} rev={r} />
+                    )}
+                  </div>
+                  {r.prompt && (
+                    <p className="variante-consigne" title={r.prompt}>
+                      {r.prompt}
+                    </p>
+                  )}
+                  <div className="actions">
+                    <button
+                      className="bouton"
+                      onClick={() => {
+                        setVue(r.n);
+                        setComparer(false);
+                      }}
+                    >
+                      {t('Voir en grand')}
+                    </button>
+                    <button
+                      className="bouton principal"
+                      disabled={!!travail || r.etat !== 'valide' || r.n === a.courante}
+                      onClick={() => {
+                        setVue(r.n);
+                        void agir(t('Choix de la version…'), () => api.restaurerAsset(projet, a.id, r.n));
+                      }}
+                      title={t('Cette version devient celle de l’asset (les agents la reprendront)')}
+                    >
+                      {r.n === a.courante ? t('Choisie') : t('Choisir')}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            rev && <Apercu projet={projet} a={a} rev={rev} />
+          )}
+        </div>
         <aside className="page-asset-cote">
           {demandeOuverte && (
             <section className="cote-bloc demande-asset">
@@ -530,7 +648,16 @@ function PageAsset({
                   <IStop width={12} height={12} /> {t('Arrêter la fabrication')}
                 </button>
               )}
-              {derniereCreation && dern?.etat !== 'en_cours' && (
+              {recettePossible && (
+                <button
+                  className="bouton"
+                  onClick={() => setGarderRecette(true)}
+                  title={t('Garde la consigne de la révision {n} comme modèle pour tous tes jeux (seul le sujet changera)', { n: revRecette!.n })}
+                >
+                  <ILivre width={13} height={13} /> {t('Garder la recette')}
+                </button>
+              )}
+              {derniereCreation && dern?.etat !== 'en_cours' && !demandeOuverte && (
                 <button
                   className="bouton"
                   onClick={() => onNouvelleVersion(derniereCreation)}
@@ -636,6 +763,12 @@ function PageAsset({
                     <dd className="consigne">{rev.prompt}</dd>
                   </>
                 )}
+                {rev.promptEnvoye && (
+                  <>
+                    <dt title={t('La consigne réécrite par Lupo (anglais, direction artistique du jeu) avant l’envoi au service')}>{t('Prompt envoyé')}</dt>
+                    <dd className="consigne">{rev.promptEnvoye}</dd>
+                  </>
+                )}
                 {rev.remarque && (
                   <>
                     <dt>{t('Ta remarque')}</dt>
@@ -646,6 +779,18 @@ function PageAsset({
             </section>
           )}
 
+          {garderRecette && revRecette && (
+            <FenetreGarderRecette
+              projet={projet}
+              asset={a.id}
+              revision={revRecette.n}
+              onFermer={() => setGarderRecette(false)}
+              onGardee={(rc) => {
+                setGarderRecette(false);
+                onRecetteGardee(rc);
+              }}
+            />
+          )}
           <section className="cote-bloc">
             <h4>{t('Révisions')}</h4>
             <div className="liste-revisions">
@@ -656,7 +801,10 @@ function PageAsset({
                       <Vignette projet={projet} a={a} rev={r} />
                     </span>
                     <span className="ligne-revision-texte">
-                      <strong>{t('Révision {n}', { n: r.n })}</strong>
+                      <strong>
+                        {t('Révision {n}', { n: r.n })}
+                        {r.variante ? ` · ${r.variante}` : ''}
+                      </strong>
                       <span className="attenue">{quand(r.date)}</span>
                     </span>
                     {r.n === a.courante && <em className="courante">{t('courante')}</em>}

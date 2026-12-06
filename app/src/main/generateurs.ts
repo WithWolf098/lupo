@@ -4,12 +4,25 @@ import { nativeImage, net } from 'electron';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { sansAccents } from '../shared/texte';
+import { imagesCodex } from './codex';
+import { retirerFondPng } from './images'; // images.ts importe aussi ce fichier : utilisé seulement dans des fonctions
+import { ameliorerPrompt, lignePromptEnvoye, type PromptEnvoye, type UsageImage } from './prompts';
+import { VARIABLE_CHATGPT } from './services';
+
+/** Amélioration du prompt (prompts.ts) : projet de la DA (défaut : celui de la demande), usage, ou `brut` = tel quel. */
+export interface OptionsPrompt {
+  projet?: string;
+  usage?: UsageImage;
+  brut?: boolean;
+}
 
 export interface ClesGeneration {
   meshy?: string;
   elevenlabs?: string;
   openai?: string;
   gemini?: string;
+  /** '1' = images avec l'abonnement ChatGPT (par Codex, sans clé). */
+  chatgpt?: string;
 }
 
 export const clesDepuisEnv = (env: Record<string, string | undefined>): ClesGeneration => ({
@@ -17,7 +30,18 @@ export const clesDepuisEnv = (env: Record<string, string | undefined>): ClesGene
   elevenlabs: env.ELEVENLABS_API_KEY || undefined,
   openai: env.OPENAI_API_KEY || undefined,
   gemini: env.GEMINI_API_KEY || undefined,
+  chatgpt: env[VARIABLE_CHATGPT] || undefined,
 });
+
+export type ServiceImage = 'openai' | 'gemini' | 'chatgpt';
+export const NOMS_SERVICES_IMAGE: Record<ServiceImage, string> = { openai: 'OpenAI', gemini: 'Gemini', chatgpt: 'ChatGPT' };
+
+/** Service d'images pris quand rien n'est choisi : l'abonnement ChatGPT d'abord (rien à payer par image). */
+export function serviceImageParDefaut(cles: ClesGeneration, o: { transparent?: boolean; reference?: boolean }): ServiceImage {
+  if (o.reference) return cles.chatgpt ? 'chatgpt' : cles.gemini ? 'gemini' : 'chatgpt';
+  if (cles.chatgpt) return 'chatgpt';
+  return o.transparent && cles.openai ? 'openai' : cles.gemini ? 'gemini' : 'openai';
+}
 
 /** Une image renvoyée à l'agent pour qu'il la voie (réduite). */
 export interface ImageVue {
@@ -29,6 +53,8 @@ export interface Resultat {
   fichiers: string[];
   texte: string;
   images: ImageVue[];
+  /** Prompt réellement envoyé (amélioré ou tel quel). */
+  prompt?: PromptEnvoye;
 }
 
 // ---------- Utilitaires ----------
@@ -128,6 +154,7 @@ export interface DemandeModele {
   image?: string; // chemin local ou URL
   textures: boolean;
   polygones: number;
+  prompt?: OptionsPrompt;
 }
 
 interface TacheMeshy {
@@ -159,6 +186,7 @@ export async function genererModele(cle: string, d: DemandeModele, signal?: Abor
   const json = { Authorization: `Bearer ${cle}`, 'Content-Type': 'application/json' };
   const polygones = Math.round(Math.min(20000, Math.max(500, d.polygones || 8000)));
   let tache: TacheMeshy;
+  let envoye: PromptEnvoye | undefined;
 
   if (d.image?.trim()) {
     const src = d.image.trim();
@@ -177,10 +205,14 @@ export async function genererModele(cle: string, d: DemandeModele, signal?: Abor
     const id = ((await r.json()) as { result: string }).result;
     tache = await suivreMeshy(cle, `${MESHY}/v1/image-to-3d/${id}`, signal, (p) => progression(`Meshy (image → 3D) : ${p} %`));
   } else {
+    progression('Lupo améliore le prompt…');
+    envoye = await ameliorerPrompt(d.description!.trim(), { genre: 'modele', projet: d.prompt?.projet ?? d.projet }, { brut: d.prompt?.brut, signal });
+    const prompt = envoye.prompt.slice(0, 800);
+    progression('Meshy démarre…');
     const r = await requete('Meshy', `${MESHY}/v2/text-to-3d`, {
       method: 'POST',
       headers: json,
-      body: JSON.stringify({ mode: 'preview', prompt: d.description!.trim().slice(0, 800), should_remesh: true, target_polycount: polygones }),
+      body: JSON.stringify({ mode: 'preview', prompt, should_remesh: true, target_polycount: polygones }),
       signal,
     });
     const idApercu = ((await r.json()) as { result: string }).result;
@@ -189,7 +221,7 @@ export async function genererModele(cle: string, d: DemandeModele, signal?: Abor
       const r2 = await requete('Meshy', `${MESHY}/v2/text-to-3d`, {
         method: 'POST',
         headers: json,
-        body: JSON.stringify({ mode: 'refine', preview_task_id: idApercu, texture_prompt: d.description!.trim().slice(0, 800) }),
+        body: JSON.stringify({ mode: 'refine', preview_task_id: idApercu, texture_prompt: prompt }),
         signal,
       });
       const idTexture = ((await r2.json()) as { result: string }).result;
@@ -218,7 +250,8 @@ export async function genererModele(cle: string, d: DemandeModele, signal?: Abor
   return {
     fichiers,
     images,
-    texte: `Modèle 3D créé : ${glb}${fichiers[1] ? `\nMiniature : ${fichiers[1]}` : ''}\nMontre-le à l'utilisateur avec l'outil montrer_modele.`,
+    prompt: envoye,
+    texte: `Modèle 3D créé : ${glb}${fichiers[1] ? `\nMiniature : ${fichiers[1]}` : ''}\nMontre-le à l'utilisateur avec l'outil montrer_modele.${envoye ? lignePromptEnvoye(envoye) : ''}`,
   };
 }
 
@@ -232,15 +265,27 @@ export interface DemandeSon {
   duree?: number; // secondes
   instrumental?: boolean;
   voix?: string; // id de voix ElevenLabs
+  prompt?: OptionsPrompt;
 }
 
 const ELEVEN = 'https://api.elevenlabs.io/v1';
 /** Voix par défaut (voix « premade » d'ElevenLabs, disponible sur tous les comptes). */
 const VOIX_DEFAUT = 'JBFqnCBsd6RMkjVDRZzb';
 
-export async function genererSon(cle: string, d: DemandeSon, signal?: AbortSignal): Promise<Resultat> {
-  const texte = d.description.trim();
-  if (!texte) throw new Error('Décris le son (ou, pour une voix, le texte à dire).');
+export async function genererSon(cle: string, d: DemandeSon, signal?: AbortSignal, progression: (texte: string) => void = () => {}): Promise<Resultat> {
+  if (!d.description.trim()) throw new Error('Décris le son (ou, pour une voix, le texte à dire).');
+  // Une voix lit le texte exact : jamais réécrit.
+  let envoye: PromptEnvoye | undefined;
+  if (d.type !== 'voix') {
+    progression('Lupo améliore le prompt…');
+    envoye = await ameliorerPrompt(
+      d.description.trim(),
+      { genre: d.type === 'musique' ? 'musique' : 'effet', projet: d.prompt?.projet ?? d.projet, duree: d.duree, instrumental: d.instrumental },
+      { brut: d.prompt?.brut, signal },
+    );
+  }
+  const texte = envoye?.prompt ?? d.description.trim();
+  progression(`ElevenLabs compose ${d.type === 'musique' ? 'la musique' : d.type === 'voix' ? 'la voix' : 'le son'}…`);
   const headers = { 'xi-api-key': cle, 'Content-Type': 'application/json', Accept: 'audio/mpeg' };
   let r: Response;
   let dossier = 'Sons';
@@ -274,7 +319,8 @@ export async function genererSon(cle: string, d: DemandeSon, signal?: AbortSigna
   return {
     fichiers: [mp3],
     images: [],
-    texte: `${d.type === 'musique' ? 'Musique' : d.type === 'voix' ? 'Voix' : 'Effet sonore'} créé : ${mp3}`,
+    prompt: envoye,
+    texte: `${d.type === 'musique' ? 'Musique' : d.type === 'voix' ? 'Voix' : 'Effet sonore'} créé : ${mp3}${envoye ? lignePromptEnvoye(envoye) : ''}`,
   };
 }
 
@@ -288,8 +334,9 @@ export interface DemandeImage {
   format: 'carre' | 'paysage' | 'portrait' | 'miniature';
   transparent: boolean;
   nombre: number;
-  service?: 'openai' | 'gemini';
-  reference?: string; // image de départ (chemin local), Gemini seulement
+  service?: ServiceImage;
+  reference?: string; // image de départ (chemin local), Gemini ou ChatGPT
+  prompt?: OptionsPrompt;
 }
 
 const MODELES_OPENAI = ['gpt-image-2', 'gpt-image-1.5', 'gpt-image-1'];
@@ -329,12 +376,14 @@ async function imagesOpenAI(cle: string, d: DemandeImage, signal?: AbortSignal):
       headers: { Authorization: `Bearer ${cle}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model,
-        prompt:
-          rogne
-            ? `${d.description}\n\n(Wide 16:9 thumbnail composition: the top and bottom 10% of the image will be cropped, keep every subject and all text well inside the central band.)`
-            : d.description,
+        prompt: rogne
+          ? `${d.description}\n\n(Wide 16:9 thumbnail composition: the top and bottom 10% of the image will be cropped, keep every subject and all text well inside the central band.)`
+          : d.description,
         n: d.nombre,
-        size, output_format: 'png', ...(d.transparent ? { background: 'transparent' } : {}) }),
+        size,
+        output_format: 'png',
+        ...(d.transparent ? { background: 'transparent' } : {}),
+      }),
       signal,
     });
     const j = (await r.json()) as { data?: { b64_json?: string }[] };
@@ -386,25 +435,95 @@ export function enMiniature(png: Buffer): Buffer {
     .toPNG();
 }
 
-export async function genererImage(cles: ClesGeneration, d: DemandeImage, signal?: AbortSignal): Promise<Resultat> {
+/** Le fond est transparent : au moins 3 coins sur 4 le sont (un sujet peut toucher un coin). */
+export function fondTransparent(png: Buffer): boolean {
+  try {
+    const im = nativeImage.createFromBuffer(png);
+    const { width: w, height: h } = im.getSize();
+    const bgra = im.toBitmap();
+    if (!w || !h || bgra.length < w * h * 4) return true;
+    const coins = [0, w - 1, (h - 1) * w, h * w - 1];
+    return coins.filter((i) => bgra[i * 4 + 3] < 250).length >= 3;
+  } catch {
+    return true;
+  }
+}
+
+export async function genererImage(
+  cles: ClesGeneration,
+  d: DemandeImage,
+  signal?: AbortSignal,
+  progression: (texte: string) => void = () => {},
+): Promise<Resultat> {
   if (!d.description.trim()) throw new Error('Décris l’image à créer.');
   d.nombre = Math.min(4, Math.max(1, Math.round(d.nombre || 1)));
-  let service = d.service;
-  if (!service) service = d.reference ? (cles.gemini ? 'gemini' : 'openai') : d.transparent && cles.openai ? 'openai' : cles.gemini ? 'gemini' : 'openai';
+  const service = d.service ?? serviceImageParDefaut(cles, { transparent: d.transparent, reference: !!d.reference });
   const cle = cles[service];
-  if (!cle) throw new Error(`${service === 'openai' ? 'OpenAI Images' : 'Google Gemini'} n’est pas activé dans Réglages → Services.`);
-  if (service === 'openai' && d.reference) throw new Error('Image de départ : possible seulement avec Gemini.');
-  const octets = service === 'openai' ? await imagesOpenAI(cle, d, signal) : await imagesGemini(cle, d, signal);
+  if (!cle)
+    throw new Error(
+      service === 'chatgpt'
+        ? 'ChatGPT (abonnement) n’est pas activé dans Réglages → Services.'
+        : `${service === 'openai' ? 'OpenAI Images' : 'Google Gemini'} n’est pas activé dans Réglages → Services.`,
+    );
+  if (service === 'openai' && d.reference) throw new Error('Image de départ : possible avec Gemini ou ChatGPT, pas avec OpenAI (clé API).');
+  if (service === 'chatgpt' && d.reference) lireImageLocale(d.reference, d.projet); // format, présence, taille
+  // Le prompt est amélioré ici, avant les 3 services (ChatGPT est lent et use le quota : viser juste dès le 1er essai).
+  progression('Lupo améliore le prompt…');
+  const envoye = await ameliorerPrompt(
+    d.description.trim(),
+    {
+      genre: d.reference ? 'retouche' : 'image',
+      projet: d.prompt?.projet ?? d.projet,
+      usage: d.format === 'miniature' ? 'miniature' : d.prompt?.usage,
+      format: d.format,
+      transparent: d.transparent,
+    },
+    { brut: d.prompt?.brut, signal },
+  );
+  d = { ...d, description: envoye.prompt };
+  progression(`${NOMS_SERVICES_IMAGE[service]} dessine l’image…`);
+  // Mode test : LOGICIEL_TEST_IMAGE_FAUSSE=<chemin d'un PNG> → ChatGPT rend ce PNG sans appeler Codex (quota gardé ;
+  // l'amélioration du prompt et la réponse à l'agent restent les vraies).
+  const fausse = process.env.LOGICIEL_CAPTURE && service === 'chatgpt' ? process.env.LOGICIEL_TEST_IMAGE_FAUSSE : undefined;
+  const octets = fausse
+    ? Array.from({ length: d.nombre }, () => fs.readFileSync(fausse))
+    : service === 'openai'
+      ? await imagesOpenAI(cle, d, signal)
+      : service === 'gemini'
+        ? await imagesGemini(cle, d, signal)
+        : await imagesCodex(
+            {
+              description: d.description,
+              format: d.format,
+              transparent: d.transparent,
+              nombre: d.nombre,
+              reference: d.reference && path.resolve(d.projet, d.reference),
+            },
+            signal,
+            progression,
+          );
   if (!octets.length) throw new Error('Aucune image reçue.');
   const base = nomFichier(d.nom, 'image');
   const fichiers: string[] = [];
   const images: ImageVue[] = [];
+  let detourees = 0;
+  let echecDetourage = '';
   for (const o of octets) {
     // Gemini renvoie souvent du JPEG : on enregistre toujours en PNG.
     let png = o;
     if (o[0] !== 0x89) {
       const im = nativeImage.createFromBuffer(o);
       if (!im.isEmpty()) png = im.toPNG();
+    }
+    // Fond demandé transparent mais rendu opaque (Gemini toujours, ChatGPT parfois) : Lupo le retire lui-même.
+    if (d.transparent && !fondTransparent(png)) {
+      if (signal?.aborted) throw new Error('Arrêté par l’utilisateur.');
+      try {
+        png = await retirerFondPng(png, progression);
+        detourees++;
+      } catch (e) {
+        echecDetourage = (e as Error).message;
+      }
     }
     if (d.format === 'miniature') png = enMiniature(png);
     const f = cheminLibre(path.join(d.projet, 'Images'), base, '.png');
@@ -413,10 +532,15 @@ export async function genererImage(cles: ClesGeneration, d: DemandeImage, signal
     const v = apercuPourAgent(png);
     if (v) images.push(v);
   }
-  const transparence = d.transparent && service === 'gemini' ? '\nGemini ne fait pas de fond transparent : le sujet est sur un fond uni.' : '';
+  const transparence = echecDetourage
+    ? `\n${NOMS_SERVICES_IMAGE[service]} a rendu un fond opaque et le détourage automatique a raté (${echecDetourage}) : le fond est resté. L’utilisateur peut le retirer dans l’éditeur d’images.`
+    : detourees
+      ? `\n${NOMS_SERVICES_IMAGE[service]} avait rendu un fond opaque : Lupo l’a retiré automatiquement (détourage IA). Vérifie les bords sur l’aperçu.`
+      : '';
   return {
     fichiers,
     images,
-    texte: `${fichiers.length > 1 ? `${fichiers.length} images créées` : 'Image créée'} (${service === 'openai' ? 'OpenAI' : 'Gemini'}) :\n${fichiers.join('\n')}${fichiers.length > 1 ? '\nFais choisir l’utilisateur avec proposer_assets (option image = chemin).' : ''}${transparence}`,
+    prompt: envoye,
+    texte: `${fichiers.length > 1 ? `${fichiers.length} images créées` : 'Image créée'} (${NOMS_SERVICES_IMAGE[service]}) :\n${fichiers.join('\n')}${fichiers.length > 1 ? '\nFais choisir l’utilisateur avec proposer_assets (option image = chemin).' : ''}${transparence}${fausse ? '\n(Mode test de Lupo : image factice, ne la refais pas.)' : ''}${lignePromptEnvoye(envoye)}`,
   };
 }

@@ -230,6 +230,15 @@ Quand un agent veut faire une action sensible (lancer une commande, écrire hors
 ## Plusieurs agents
 Le bouton **étincelle +** ajoute un agent. Chaque agent est une conversation séparée : 4 agents coûtent comme 4 conversations. Un indicateur dans l'en-tête montre l'état : **Prêt**, **Au travail**, **Attend ta réponse**, **Erreur**.
 
+## Choix automatique
+Lupo regarde chaque message avant de l'envoyer :
+- une **question générale** (« c'est quoi un RemoteEvent ? ») reçoit une **réponse rapide** d'un modèle léger (Sonnet), sans outils : plus rapide et moins cher. L'agent la reçoit avec ton message suivant. Si la réponse demandait de regarder ton jeu, Lupo passe tout seul à l'agent ;
+- tout le reste part à **l'agent complet**, avec un **effort** adapté : élevé pour un plan, un bug ou la sauvegarde, faible pour une petite retouche (couleur, texte). Dans le doute, c'est toujours l'agent complet.
+- Sous une réponse rapide, **Passer à l'agent complet** renvoie la question à l'agent.
+- Le bouton **+ d'effort** (à côté du modèle) donne un niveau d'effort en plus au prochain message seulement.
+- Le modèle de l'agent ne change jamais : la conversation reste économique (cache gardé). Un effort choisi dans le menu du modèle passe avant l'effort automatique.
+- Pour couper ou choisir Haiku : **Réglages → Agents → Connexion et agents → Choix automatique** (avec le bilan des 30 derniers jours).
+
 ## Minuteur du cache
 L'en-tête affiche « Cache 59 min » : le temps pendant lequel la conversation reste économique. Il passe en orange à 5 minutes et affiche « Cache froid » à 0.
 
@@ -287,7 +296,7 @@ Le **micro** (ou **Ctrl+Maj+Espace**) transcrit ta voix. Le moteur par défaut t
         titre: 'Skills et mémoire',
         resume: 'Le savoir-faire des agents et ce dont ils se souviennent.',
         corps: `## Skills
-Les skills sont des **fiches** que les agents lisent quand elles servent : TypeScript pour Roblox, serveur sûr, interfaces, vérification, plan, modèles de jeux, monétisation, équilibrage, effets visuels, ressenti de jeu, animation procédurale, cinématiques, statistiques, diagnostic du jeu, aperçus… **Réglages → Agents** permet d'activer ou couper chacune.
+Les skills sont des **fiches** que les agents lisent quand elles servent : TypeScript pour Roblox, serveur sûr, interfaces, vérification, plan, modèles de jeux, monétisation, équilibrage, effets visuels, ressenti de jeu, animation procédurale, cinématiques, statistiques, diagnostic du jeu, aperçus… **Réglages → Agents** permet d'activer ou couper chacune. Tu peux aussi en faire à partir d'une recette (**Assets → Recettes → En faire un skill**) : badge **perso**.
 
 ## Mémoire
 Dis « **souviens-toi que…** » : l'agent l'écrit dans une note.
@@ -461,20 +470,30 @@ Une capture n'est jamais copiée telle quelle dans le jeu : l'agent s'en sert de
       },
       {
         id: 'assets-style3d',
-        titre: 'Le style 3D du jeu',
-        resume: 'Un seul style pour tous les modèles 3D du jeu : Studs, Low poly, Voxel, Blocky ou Cartoon.',
-        corps: `Chaque projet a **un style 3D**, pour que tous les modèles du jeu aillent ensemble :
+        titre: 'La direction artistique du jeu',
+        resume: 'Une forme (Studs, Low poly, Voxel, Blocky, Cartoon) et un thème pour tout ce qui se voit : map, interfaces, modèles, monstres.',
+        corps: `Chaque projet a **une direction artistique** (DA), pour que tout le jeu aille ensemble. Elle a deux parties :
+
+**La forme**, c'est-à-dire la façon de construire :
 - **Studs** : blocs à plots carrés en relief, le look Roblox classique (proposé par défaut) ;
 - **Low poly** : formes simples à facettes, couleurs unies ;
 - **Voxel** : petits cubes de couleur, comme du pixel art en 3D ;
 - **Blocky** : blocs lisses aux bords arrondis, plastique façon Roblox ;
 - **Cartoon** : formes rondes et gonflées, couleurs vives.
 
-**Choisir le style** : la première fois qu'un agent crée un modèle 3D, la carte des exemples montre une rangée **« Style du jeu »** avec le même coffre dans chaque style. Clique sur celui qui te plaît. Ensuite la carte affiche seulement « Style du jeu : … » avec **Changer** ; coche **Seulement pour ce modèle** pour une exception sans changer tout le jeu. Tu peux aussi le dire dans le chat (« passe le jeu en voxel »).
+**Le thème**, c'est-à-dire l'ambiance : Moyen-âge, Fantasy, Futuriste, Espace, Bonbons, Horreur, Pirates, Nature, ou ce que tu écris toi-même (« ferme de citrouilles »). Un thème vient avec ses **couleurs** ; pour un thème écrit à la main, l'agent les choisit.
+
+La forme et le thème s'appliquent à **tout** : la map (matériaux, couleurs, lumière), les interfaces (coins, contours, police, couleurs), les modèles 3D, les personnages et les monstres, les effets et les icônes. Un jeu Studs aura des boutons en blocs ; un jeu moyen-âge n'aura pas de menu futuriste.
+
+**Choisir la DA** : la première fois qu'un agent va créer quelque chose de visible (map, interface, modèle…), une carte s'affiche dans le chat. Choisis la forme (le même coffre dans chaque style), puis un thème. Les outils de création de l'agent attendent ce choix. Avec **Surfer la vague**, l'agent propose une DA proche du jeu qui monte ; tu valides ou tu changes.
+
+**Exceptions voulues** : sur la carte, « Ajouter une exception voulue » (ex. « boutique en néon futuriste »). Sans exception notée, l'agent te prévient quand une demande ne va pas avec la DA.
+
+**Changer** : dis-le dans le chat (« passe le jeu en voxel », « change le thème pour pirates ») ; l'agent te remontre la carte ou change juste ce que tu demandes. Pour un seul modèle, la carte des exemples a **Seulement pour ce modèle**.
 
 **Avec un exemple des Inspirations**, l'agent le **refait dans le style du jeu** (même forme, mêmes couleurs, règles du style). Coche **Garder le style de l'exemple** pour le refaire tel quel.
 
-**Bouton Créer** (onglet Assets, IA Blender) : une ligne **Style** choisit le style du modèle ; par défaut celui du jeu.
+**Bouton Créer** (onglet Assets, IA Blender) : une ligne **Style** choisit le style du modèle ; par défaut celui du jeu. Le thème et les couleurs du jeu sont ajoutés tout seuls à la description (modèles Blender et images).
 
 Le style Studs pose les plots en **texture avec relief** (pas en géométrie) : très peu de triangles. Les petites pièces restent lisses. Pour les **Parts de la map** (sol, murs, plateformes faits dans Studio), l'agent prépare un matériau **« Studs »** (MaterialVariant, mêmes plots, teinté par la couleur de la Part) : il envoie 2 petites images sur ton compte Roblox, une seule fois par projet.`,
       },
@@ -503,7 +522,7 @@ Images, sons et modèles sont publiés par **Open Cloud** (clé Roblox requise).
       {
         id: 'assets-creer',
         titre: 'Créer un asset',
-        resume: 'Fabriquer sans passer par un agent.',
+        resume: 'Fabriquer sans passer par un agent, comparer, garder des recettes.',
         corps: `Le bouton **Créer** de l'onglet Assets fabrique un asset toi-même :
 - miniature, icône, image (OpenAI ou Gemini) ;
 - modèle 3D (Meshy ou Blender) ;
@@ -517,7 +536,30 @@ La ligne **IA utilisée** montre quelle IA va fabriquer l'asset : clique celle q
 - **Blender** : Claude écrit un script et Blender construit le modèle sur ton PC (formes simples, couleurs unies). Tu gardes aussi le fichier .blend pour le retoucher.
 
 ## Clés de génération
-Chaque génération utilise la clé du service correspondant, à entrer dans **Réglages → Services**. Une IA sans clé (ou Blender pas installé) est grisée.`,
+Chaque génération utilise la clé du service correspondant, à entrer dans **Réglages → Services**. Une IA sans clé (ou Blender pas installé) est grisée.
+
+## Prompts améliorés
+Avant l'envoi à ChatGPT, OpenAI, Gemini, Meshy ou ElevenLabs, Lupo **réécrit ta demande** en un prompt précis, en anglais : sujet, décor, style et couleurs du jeu (direction artistique), lumière, cadrage selon l'usage (icône lisible en petit, miniature 16:9…) et ce qu'il faut éviter (texte, filigrane…). Tu écris simplement « une épée en or » ; ça prend quelques secondes de plus.
+- Le prompt envoyé s'affiche dans le détail de l'asset (**Prompt envoyé**), sous ta consigne.
+- Les agents en profitent aussi, et voient ce qui est parti vraiment.
+- Une voix lit toujours ton texte exact. Les modèles **Blender** ne passent pas par là : Claude y écrit déjà un brief complet.
+- Pour couper : **Réglages → Clés et génération → Améliorer les prompts**.
+
+## Comparer
+La ligne **Comparer** (×2 ou ×3) lance plusieurs versions d'un coup : Lupo écrit d'autres versions de ta consigne (cadrage, matière, lumière, ambiance ; même sujet et même style) et les fabrique côte à côte. Dans l'asset, **Choisir** garde la meilleure. Chaque version coûte comme une génération ; 2 au plus avec ChatGPT (lent) et Blender (lourd).
+
+## Recettes
+Une consigne qui a donné un beau résultat se garde : sur un asset **validé**, clique **Garder la recette**. Lupo remplace le sujet par **{sujet}** (« {sujet}, style cartoon brillant, contour épais ») et propose un nom ; corrige si besoin.
+- Les recettes servent **dans tous tes jeux**. La direction artistique n'y est pas écrite : celle du jeu ouvert est ajoutée à chaque utilisation.
+- **Créer → Recette** : choisis-en une, écris seulement le sujet (« un bouclier de glace »).
+- **Assets → Recettes** : utiliser, renommer, changer la consigne, supprimer, revoir l'exemple.
+- Les agents voient tes recettes et les prennent quand l'une correspond à la demande.
+
+## En faire un skill
+Sur une carte de **Assets → Recettes**, **En faire un skill** : Sonnet écrit une fiche pour tes agents à partir de la recette, de son exemple et des assets que tu as validés ou fait refaire avec (quand s'en servir, comment écrire le sujet, ce qui fait le style, quoi vérifier). Relis, corrige si besoin, puis **Garder le skill**.
+- Le skill sert **dans tous tes jeux** et reste **sur ce PC** (jamais dans un projet).
+- Il apparaît dans **Réglages → Agents → Outils et skills** avec le badge **perso** : interrupteur, crayon pour relire ou modifier, corbeille pour le supprimer.
+- Il vaut pour les **nouveaux** agents. Sur la carte de la recette, **✓ Skill** le rouvre ; **Réécrire** le refait (par exemple après de nouveaux assets validés).`,
       },
       {
         id: 'assets-images',
@@ -542,7 +584,7 @@ Couleurs unies ou **dégradés**, **plusieurs contours** (ex. blanc puis noir, c
 - **États d'un bouton** (groupe dont le nom commence par **Bouton**) : section **États du bouton** → **+ Ajouter** un aspect **Survol**, **Appuyé**, **Désactivé** ou **Sélectionné** (une copie du bouton déjà un peu changée, que tu retouches). Choisir un état le montre sur la toile. Dans le jeu, il remplace l'aspect normal : survol et appui tout seuls, désactivé et sélectionné quand le code du jeu le décide. Dans l'aperçu de l'écran, passe la souris pour les voir ; **Alt + clic** sur le bouton → **État** pour choisir son état au départ.
 
 ## Créer, agrandir, vectoriser
-- **✨ Générer** : décris une image, une IA (OpenAI ou Gemini, clé dans Réglages → Services) la crée et elle arrive en calque. Avec Gemini, tu peux partir du calque choisi (« la même en or »).
+- **✨ Générer** : décris une image, une IA (OpenAI ou Gemini, clé dans Réglages → Services) la crée et elle arrive en calque. Avec Gemini, tu peux partir du calque choisi (« la même en or »). Lupo améliore ta description avant l'envoi ; **Reprendre le dernier prompt envoyé** (sous la zone de texte) le remet pour le retoucher.
 - **Agrandir ×2 / ×4** (calque d'image) : une IA sur ton PC rend une petite image nette en grand (5 Mo téléchargés une fois).
 - **Vectoriser** : transforme une image en formes de couleur unie aux bords lisses (style dessin plat), redessinée nette en grand.
 

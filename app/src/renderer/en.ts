@@ -16,6 +16,7 @@ import { EN_RADAR } from './traductions/radar';
 import { EN_STATS } from './traductions/stats';
 import { EN_REGLAGES } from './traductions/reglages';
 import { EN_INSPIRATIONS } from './traductions/inspirations';
+import { EN_RECETTES } from './traductions/recettes';
 
 export const EN: Record<string, string> = {
   // Barre de titre, onglets, menus
@@ -267,6 +268,10 @@ export const EN: Record<string, string> = {
   'S’est arrêté sur une erreur.': 'Stopped on an error.',
   'A terminé.': 'Finished.',
   'Nettoyage des vieilles conversations': 'Old conversation cleanup',
+  'Images, 3D et sons': 'Images, 3D and sounds',
+  'Améliorer les prompts': 'Improve prompts',
+  'Avant l’envoi à ChatGPT, OpenAI, Gemini, Meshy ou ElevenLabs, Lupo réécrit la demande (anglais, direction artistique du jeu, cadrage). Le prompt envoyé est visible dans l’onglet Assets.':
+    'Before sending to ChatGPT, OpenAI, Gemini, Meshy or ElevenLabs, Lupo rewrites the request (English, the game’s art direction, framing). The prompt sent is shown in the Assets tab.',
   'Efface les conversations sans activité depuis ce temps, à l’ouverture du projet. Celles des agents ouverts sont toujours gardées.':
     'Deletes conversations inactive for this long when the project opens. Conversations of open agents are always kept.',
   Jamais: 'Never',
@@ -442,4 +447,5 @@ export const EN: Record<string, string> = {
   ...EN_STATS,
   ...EN_REGLAGES,
   ...EN_INSPIRATIONS,
+  ...EN_RECETTES,
 };

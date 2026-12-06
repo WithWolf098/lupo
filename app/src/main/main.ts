@@ -2,7 +2,8 @@ import { app, BrowserWindow, ipcMain, net, protocol, session, shell } from 'elec
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { DemandeRenduApercu, OptionExemple, OptionsPlancheAnimation, ReponsePermission } from '../shared/api';
+import type { DemandeRenduApercu, OptionExemple, OptionsPlancheAnimation, PropositionDa, ReponsePermission } from '../shared/api';
+import { daDuProjet, modifierDa, texteDa } from './da';
 import { texteExemple } from './claude';
 import { appliquerChoixStyle, optionsStyles, styleDuProjet } from './styles3d';
 import { Blender } from './blender';
@@ -197,6 +198,24 @@ function creerFenetre(): void {
           await pause(500);
         } catch (e) {
           console.log('[test] exemples erreur :', e);
+        }
+      }
+      // LOGICIEL_TEST_DA={"projet","pour","proposition"?} : fausse carte « direction artistique » de l'agent principal
+      // (outil choisir_da) ; la DA est notée dans le projet et le texte que recevrait l'agent s'affiche dans la console.
+      if (process.env.LOGICIEL_TEST_DA) {
+        try {
+          const t = JSON.parse(process.env.LOGICIEL_TEST_DA) as { projet: string; pour: string; proposition?: PropositionDa };
+          for (let i = 0; i < 40 && !projetsOuverts.has(cleProjet(t.projet)); i++) await pause(250);
+          await pause(1000);
+          const demande = 'test-da';
+          ipcMain.on('claude:permission', (_e, _p, _a, r: ReponsePermission) => {
+            if (r.demande === demande && r.decision === 'da')
+              console.log('[test] réponse à l’agent →', texteDa(modifierDa(t.projet, { forme: r.forme, theme: r.theme, palette: r.palette ?? [], ambiance: r.ambiance ?? '', ecarts: r.ecarts ?? '' }), 'choisir_da', 'definir_da'));
+          });
+          envoyer('claude:ev', t.projet, 'principal', { t: 'da', demande, pour: t.pour, da: daDuProjet(t.projet), proposition: t.proposition, styles: optionsStyles(ressource('styles3d')) });
+          await pause(500);
+        } catch (e) {
+          console.log('[test] da erreur :', e);
         }
       }
       // LOGICIEL_TEST_DECAL=<id> : retrouve l'id de l'image d'un Decal déjà publié (clé Roblox des réglages).
