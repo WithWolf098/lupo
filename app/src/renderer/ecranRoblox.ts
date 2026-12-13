@@ -898,7 +898,8 @@ function teinter(img: CanvasImageSource, c: RVB): CanvasImageSource {
   return cv;
 }
 
-function degrade(ctx: CanvasRenderingContext2D, g: NoeudUi, z: Zone, base: RVB, alpha: number): CanvasGradient | string {
+/** `opaque` : sans la transparence du dégradé (pour multiplier les couleurs d'une image). */
+function degrade(ctx: CanvasRenderingContext2D, g: NoeudUi, z: Zone, base: RVB, alpha: number, opaque = false): CanvasGradient | string {
   const coul = seqCouleurs(g.p.Color) ?? [
     { t: 0, v: [1, 1, 1] as RVB },
     { t: 1, v: [1, 1, 1] as RVB },
@@ -919,7 +920,7 @@ function degrade(ctx: CanvasRenderingContext2D, g: NoeudUi, z: Zone, base: RVB, 
   const temps = [...new Set([...coul.map((k) => k.t), ...transp.map((k) => k.t), 0, 1])].sort((a, b) => a - b);
   for (const t of temps) {
     const c = evaluer(coul, t, (a, b, f) => a.map((x, i) => x + (b[i] - x) * f) as RVB);
-    const tr = evaluer(transp, t, (a, b, f) => a + (b - a) * f);
+    const tr = opaque ? 0 : evaluer(transp, t, (a, b, f) => a + (b - a) * f);
     lg.addColorStop(
       Math.min(1, Math.max(0, t)),
       `rgba(${Math.round(c[0] * base[0] * 255)},${Math.round(c[1] * base[1] * 255)},${Math.round(c[2] * base[2] * 255)},${alpha * (1 - tr)})`,
@@ -927,6 +928,35 @@ function degrade(ctx: CanvasRenderingContext2D, g: NoeudUi, z: Zone, base: RVB, 
   }
   return lg;
 }
+
+const segmenteur = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+/** Graphèmes d'un texte (un emoji = 1), comme utf8.graphemes de Roblox. */
+export const graphemes = (texte: string) => [...segmenteur.segment(texte)].map((x) => x.segment);
+
+/**
+ * Lettres animées (parLettre) : largeur de chaque début du texte (1, 2… n graphèmes) avec la police de l'objet, et hauteur
+ * d'une ligne. Même calcul que le module du jeu (TextService:GetTextBoundsAsync sur chaque début : le crénage est gardé).
+ */
+export function mesurerDebuts(n: NoeudUi, lettres: string[]): { debuts: number[]; hauteur: number; taille: number } {
+  const p = policeDe(n);
+  const taille = nombre(n.p.TextSize, 14);
+  const m = mesureur();
+  m.font = cssPolice(p, taille, false, false);
+  const debuts: number[] = [];
+  let s = '';
+  for (const g of lettres) {
+    s += g;
+    debuts.push(m.measureText(s).width);
+  }
+  return { debuts, hauteur: taille * nombre(n.p.LineHeight, 1), taille };
+}
+/** Alignement du texte d'un objet (pour placer les lettres) : 0 = gauche / haut, 0,5 = centre, 1 = droite / bas. */
+export function alignementTexte(n: NoeudUi): { ax: number; ay: number } {
+  const x = enumv(n.p.TextXAlignment, 'TextXAlignment', 'Center');
+  const y = enumv(n.p.TextYAlignment, 'TextYAlignment', 'Center');
+  return { ax: x === 'Left' ? 0 : x === 'Right' ? 1 : 0.5, ay: y === 'Top' ? 0 : y === 'Bottom' ? 1 : 0.5 };
+}
+export { texteDe as texteRoblox };
 
 const intersecte = (a: Zone, b: Zone) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 const inter = (a: Zone, b: Zone): Zone => {
@@ -990,7 +1020,9 @@ export function dessinerEcran(ctx: CanvasRenderingContext2D, racine: NoeudUi, o:
   const guis: { gui?: NoeudUi; contenu: NoeudUi[] }[] = [];
   const chercher = (n: NoeudUi, niveau: number) => {
     if (n.classe === 'ScreenGui') {
-      const actif = forces.get(n.id) ?? booleen(n.p.Enabled, true);
+      // Fichier d'un seul écran fermé au départ (Enabled = false, ouvert par un bouton en jeu) : montré quand même,
+      // sinon l'aperçu et la miniature restent vides.
+      const actif = forces.get(n.id) ?? (n === racine || booleen(n.p.Enabled, true));
       r.calques.push({ id: n.id, nom: n.nom, visible: actif, niveau });
       for (const e of n.enfants) if (OBJETS_GUI.has(e.classe)) r.calques.push({ id: e.id, nom: e.nom, visible: visible(e, forces), niveau: niveau + 1 });
       if (actif) guis.push({ gui: n, contenu: [n] });
@@ -1094,33 +1126,54 @@ export function dessinerEcran(ctx: CanvasRenderingContext2D, racine: NoeudUi, o:
         let [rsx, rsy] = vec2(n.p.ImageRectSize, [0, 0]);
         if (rsx <= 0 || rsy <= 0) [rsx, rsy] = [iw - rox, ih - roy];
         const type = enumv(n.p.ScaleType, 'ScaleType', 'Stretch');
-        if (type === 'Fit' || type === 'Crop') {
-          const f = type === 'Fit' ? Math.min(b.w / rsx, b.h / rsy) : Math.max(b.w / rsx, b.h / rsy);
-          const dw = rsx * f;
-          const dh = rsy * f;
-          ctx.drawImage(source, rox, roy, rsx, rsy, b.x + (b.w - dw) / 2, b.y + (b.h - dh) / 2, dw, dh);
-        } else if (type === 'Tile') {
-          const [tsx, tox, tsy, toy] = udim2(n.p.TileSize, [1, 0, 1, 0]);
-          const tw = Math.max(2, tsx * b.w + tox);
-          const th = Math.max(2, tsy * b.h + toy);
-          for (let y = b.y; y < b.y + b.h; y += th) for (let x = b.x; x < b.x + b.w; x += tw) ctx.drawImage(source, rox, roy, rsx, rsy, x, y, tw, th);
-        } else if (type === 'Slice') {
-          const sc = rect(n.p.SliceCenter) ?? [0, 0, rsx, rsy];
-          const f = nombre(n.p.SliceScale, 1);
-          const [l, t, rr, bb] = [sc[0], sc[1], rsx - sc[2], rsy - sc[3]];
-          const xs = [0, l, sc[2], rsx];
-          const ys = [0, t, sc[3], rsy];
-          const dxs = [b.x, b.x + l * f, b.x + b.w - rr * f, b.x + b.w];
-          const dys = [b.y, b.y + t * f, b.y + b.h - bb * f, b.y + b.h];
-          for (let j = 0; j < 3; j++)
-            for (let i = 0; i < 3; i++) {
-              const sw = xs[i + 1] - xs[i];
-              const sh = ys[j + 1] - ys[j];
-              const dw = dxs[i + 1] - dxs[i];
-              const dh = dys[j + 1] - dys[j];
-              if (sw > 0 && sh > 0 && dw > 0 && dh > 0) ctx.drawImage(source, rox + xs[i], roy + ys[j], sw, sh, dxs[i], dys[j], dw, dh);
-            }
-        } else ctx.drawImage(source, rox, roy, rsx, rsy, b.x, b.y, b.w, b.h);
+        const poser = (c: CanvasRenderingContext2D) => {
+          if (type === 'Fit' || type === 'Crop') {
+            const f = type === 'Fit' ? Math.min(b.w / rsx, b.h / rsy) : Math.max(b.w / rsx, b.h / rsy);
+            const dw = rsx * f;
+            const dh = rsy * f;
+            c.drawImage(source, rox, roy, rsx, rsy, b.x + (b.w - dw) / 2, b.y + (b.h - dh) / 2, dw, dh);
+          } else if (type === 'Tile') {
+            const [tsx, tox, tsy, toy] = udim2(n.p.TileSize, [1, 0, 1, 0]);
+            const tw = Math.max(2, tsx * b.w + tox);
+            const th = Math.max(2, tsy * b.h + toy);
+            for (let y = b.y; y < b.y + b.h; y += th) for (let x = b.x; x < b.x + b.w; x += tw) c.drawImage(source, rox, roy, rsx, rsy, x, y, tw, th);
+          } else if (type === 'Slice') {
+            const sc = rect(n.p.SliceCenter) ?? [0, 0, rsx, rsy];
+            const f = nombre(n.p.SliceScale, 1);
+            const [l, t, rr, bb] = [sc[0], sc[1], rsx - sc[2], rsy - sc[3]];
+            const xs = [0, l, sc[2], rsx];
+            const ys = [0, t, sc[3], rsy];
+            const dxs = [b.x, b.x + l * f, b.x + b.w - rr * f, b.x + b.w];
+            const dys = [b.y, b.y + t * f, b.y + b.h - bb * f, b.y + b.h];
+            for (let j = 0; j < 3; j++)
+              for (let i = 0; i < 3; i++) {
+                const sw = xs[i + 1] - xs[i];
+                const sh = ys[j + 1] - ys[j];
+                const dw = dxs[i + 1] - dxs[i];
+                const dh = dys[j + 1] - dys[j];
+                if (sw > 0 && sh > 0 && dw > 0 && dh > 0) c.drawImage(source, rox + xs[i], roy + ys[j], sw, sh, dxs[i], dys[j], dw, dh);
+              }
+          } else c.drawImage(source, rox, roy, rsx, rsy, b.x, b.y, b.w, b.h);
+        };
+        if (gradActif) {
+          // UIGradient sur une image (Roblox le fait) : couleurs multipliées, transparence du dégradé, sur une toile à part.
+          const m = ctx.getTransform();
+          const r = Math.min(4, Math.max(1, Math.hypot(m.a, m.b)));
+          const toile = document.createElement('canvas');
+          toile.width = Math.max(1, Math.ceil(b.w * r));
+          toile.height = Math.max(1, Math.ceil(b.h * r));
+          const c = toile.getContext('2d')!;
+          c.setTransform(r, 0, 0, r, -b.x * r, -b.y * r);
+          poser(c);
+          c.globalCompositeOperation = 'multiply';
+          c.fillStyle = degrade(c, gradActif, zone, [1, 1, 1], 1, true);
+          c.fillRect(b.x, b.y, b.w, b.h);
+          c.globalCompositeOperation = 'destination-in';
+          poser(c);
+          c.fillStyle = degrade(c, gradActif, zone, [0, 0, 0], 1);
+          c.fillRect(b.x, b.y, b.w, b.h);
+          ctx.drawImage(toile, b.x, b.y, b.w, b.h);
+        } else poser(ctx);
         ctx.restore();
       }
     }
@@ -1166,6 +1219,8 @@ export function dessinerEcran(ctx: CanvasRenderingContext2D, racine: NoeudUi, o:
       const tronquer = enumv(n.p.TextTruncate, 'TextTruncate', 'None') !== 'None';
       const contourLegacy = 1 - nombre(n.p.TextStrokeTransparency, 1);
       const remplissage = gradActif ? degrade(ctx, gradActif, zone, tc, 1) : hex(tc);
+      // Machine à écrire (MaxVisibleGraphemes, -1 = tout) : compté en graphèmes (un emoji = 1), espaces compris, comme Roblox.
+      let restants = Math.floor(nombre(n.p.MaxVisibleGraphemes, -1));
       for (const ligne of tm.lignes) {
         const hLigne = Math.max(tm.taille, ...ligne.morceaux.map((x) => x.taille ?? tm.taille)) * hl;
         if (tronquer && y + hLigne > b.y + b.h + 1) break;
@@ -1174,7 +1229,13 @@ export function dessinerEcran(ctx: CanvasRenderingContext2D, racine: NoeudUi, o:
         for (const mo of ligne.morceaux) {
           const taille = mo.taille ?? tm.taille;
           ctx.font = cssPolice(p, taille, mo.gras, mo.ital);
-          if (!mo.espace) {
+          let visibleMo = mo.t;
+          if (restants >= 0) {
+            const g = [...segmenteur.segment(mo.t)].map((x) => x.segment);
+            if (g.length > restants) visibleMo = g.slice(0, restants).join('');
+            restants = Math.max(0, restants - g.length);
+          }
+          if (!mo.espace && visibleMo) {
             if (contourTexte && contour) {
               const ep = nombre(contour.p.Thickness, 1);
               const tr = nombre(contour.p.Transparency, 0);
@@ -1182,17 +1243,17 @@ export function dessinerEcran(ctx: CanvasRenderingContext2D, racine: NoeudUi, o:
               ctx.strokeStyle = `rgba(${Math.round(cc[0] * 255)},${Math.round(cc[1] * 255)},${Math.round(cc[2] * 255)},${1 - tr})`;
               ctx.lineWidth = ep * 2;
               ctx.lineJoin = 'round';
-              ctx.strokeText(mo.t, x, base);
+              ctx.strokeText(visibleMo, x, base);
             } else if (contourLegacy > 0) {
               ctx.strokeStyle = `rgba(${couleur(n.p.TextStrokeColor3, [0, 0, 0])
                 .map((v) => Math.round(v * 255))
                 .join(',')},${contourLegacy})`;
               ctx.lineWidth = 2;
               ctx.lineJoin = 'round';
-              ctx.strokeText(mo.t, x, base);
+              ctx.strokeText(visibleMo, x, base);
             }
             ctx.fillStyle = mo.couleur ?? remplissage;
-            ctx.fillText(mo.t, x, base);
+            ctx.fillText(visibleMo, x, base);
             if (mo.souligne) ctx.fillRect(x, base + 2, mo.largeur, Math.max(1, taille / 14));
           }
           x += mo.largeur;

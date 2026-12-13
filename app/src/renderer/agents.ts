@@ -84,7 +84,7 @@ export type Element =
   // Direction artistique du jeu (outil choisir_da) ; palette = couleurs choisies (montrées une fois répondu)
   | { k: 'da'; demande: string; pour: string; da: DaJeu; proposition?: PropositionDa; styles: OptionStyle3D[]; statut?: string; palette?: string[] }
   // Demande de validation d'un asset (réponse : carte du chat ou onglet Assets)
-  | { k: 'validation'; demande: string; asset: string; revision: number; nom: string; type: TypeAssetProjet; message?: string; image?: string; statut?: string }
+  | { k: 'validation'; demande: string; asset: string; revision: number; nom: string; type: TypeAssetProjet; message?: string; image?: string; ecran?: string; statut?: string }
   // reprise = réponse coupée (bouton « Reprendre ») ; pause = coupée par le bouton Pause
   | { k: 'info'; id: string; texte: string; erreur?: boolean; reprise?: boolean; pause?: boolean };
 
@@ -1174,7 +1174,7 @@ export class Magasin {
       case 'validation':
         return this.els(id, (l) => [
           ...l,
-          { k: 'validation', demande: ev.demande, asset: ev.asset, revision: ev.revision, nom: ev.nom, type: ev.type, message: ev.message, image: ev.image },
+          { k: 'validation', demande: ev.demande, asset: ev.asset, revision: ev.revision, nom: ev.nom, type: ev.type, message: ev.message, image: ev.image, ecran: ev.ecran },
         ]);
       case 'validationRepondue':
         return this.els(id, (l) => l.map((x) => (x.k === 'validation' && x.demande === ev.demande ? { ...x, statut: ev.statut } : x)));

@@ -7,8 +7,8 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { Squelette, echantillonner, pointsSuivis, type AnimationLupo, type TypeRig } from './animationRoblox';
 
-/** Lumières et reflets doux de l'aperçu. */
-export function eclairer(scene: THREE.Scene, renderer: THREE.WebGLRenderer): void {
+/** Lumières et reflets doux de l'aperçu ; rend le soleil (pour y régler des ombres). */
+export function eclairer(scene: THREE.Scene, renderer: THREE.WebGLRenderer): THREE.DirectionalLight {
   renderer.toneMapping = THREE.NeutralToneMapping;
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -18,6 +18,7 @@ export function eclairer(scene: THREE.Scene, renderer: THREE.WebGLRenderer): voi
   const soleil = new THREE.DirectionalLight(0xffffff, 1.6);
   soleil.position.set(-3, 8, -5);
   scene.add(soleil);
+  return soleil;
 }
 
 /** Mannequin arrondi sans visage (bande sombre pour le regard), points de couleur au bout des mains et des pieds. */

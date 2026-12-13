@@ -1,0 +1,12 @@
+{
+  "name": "lupo-anim-roblox",
+  "private": true,
+  "description": "Génère AnimLupo.ts / AnimLupo.luau (module du jeu) depuis src/shared/moteurAnim.ts de Lupo : node generer.mjs",
+  "devDependencies": {
+    "@rbxts/compiler-types": "^3.0.0-types.0",
+    "@rbxts/types": "^1.0.962",
+    "roblox-ts": "^3.0.0",
+    "typescript": "=5.5.3"
+  },
+  "overrides": { "yargs": "17.7.2" }
+}

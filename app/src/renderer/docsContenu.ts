@@ -395,7 +395,7 @@ Des **scénarios** rejouables (\`Tests/*.scenario.json\`) simulent de vraies tou
 
 - **Écrans** (\`.model.json\`) sur 14 téléphones, tablettes et ordinateurs simulés : il détecte ce qui sort de l'écran, passe sous le bouton de saut ou est coupé.
 - **Effets visuels 3D** : particules, rayons, traînées, lumières.
-- **Cinématiques** (\`.cine.json\`) : vue Film 16:9 ou vue libre.
+- **Cinématiques** (\`.cine.json\`) : vue Film (cadre 16:9, hors-champ assombri autour) ou vue libre. Chaque acteur a sa forme (personnage, traîneau, voiture, bateau, avion, animal, objet) ou son vrai modèle 3D, à la vraie taille. Le bouton **Repères** montre les noms, la direction du regard, les trajectoires et la taille d'un joueur. L'aperçu sert à juger la lisibilité (cadrage, rythme, échelle) ; le rendu final se regarde dans Studio.
 - **Mécaniques** jouables au clavier (\`.meca.json\`).
 - **Animations de personnage** (\`.anim.json\`) : mannequin R6 ou R15, lecture, vitesses, image par image. Le bouton **Mettre en jeu** publie l'animation.
 

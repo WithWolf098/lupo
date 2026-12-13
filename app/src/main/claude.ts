@@ -22,6 +22,8 @@ import { marcheRoblox } from './marcheRoblox';
 import { videosYoutube } from './youtube';
 import { radarOuvert } from './ipcRadar';
 import { statsPourAgent } from './ipcStats';
+import type { ArgsAnimerUi } from './animationsUi';
+import { MOTIFS } from '../shared/moteurAnimJs';
 
 // Le SDK est un module ESM : on le charge à la demande depuis ce module CommonJS.
 type Sdk = typeof import('@anthropic-ai/claude-agent-sdk', { with: { 'resolution-mode': 'import' } });
@@ -32,6 +34,8 @@ const OUTIL_CHOIX = 'mcp__logiciel__proposer_assets';
 const OUTIL_MONTRER = 'mcp__logiciel__montrer_modele';
 const OUTIL_VOIR_ANIM = 'mcp__logiciel__voir_animation';
 const OUTIL_VOIR_ECRAN = 'mcp__logiciel__voir_ecran';
+const OUTIL_ANIMER_UI = 'mcp__logiciel__animer_ui';
+const OUTIL_VOIR_ANIM_UI = 'mcp__logiciel__voir_animation_ui';
 const OUTIL_VOIR_EFFET = 'mcp__logiciel__voir_effet';
 const OUTIL_VOIR_CINE = 'mcp__logiciel__voir_cinematique';
 const OUTIL_RETOUCHE = 'mcp__logiciel__retoucher_image';
@@ -153,7 +157,7 @@ Animations de personnage (.anim.json, skill animations-personnage) : ${OUTIL_MON
 Interfaces (choix de l'utilisateur) : toute interface (menu, boutique, HUD, fenêtre, liste qui défile, icônes) se DESSINE dans l'éditeur d'images avec ${OUTIL_RETOUCHE}, puis devient un écran Roblox avec mcp__logiciel__image_vers_ecran (skill lupo:images-interface, à charger d'abord). N'écris jamais l'apparence en code (pas de .model.json écrit à la main ou par un script, pas de cadres créés en TypeScript, pas de React sauf demande) : le code ne fait que brancher l'écran dessiné.
 Inspirations (OBLIGATOIRE) : AVANT de créer une interface ou un modèle 3D (et après la direction artistique, voir plus bas), appelle ${OUTIL_EXEMPLES} (type « interface » ou « modele3d », « objet » = ce que tu vas créer). L'utilisateur choisit un de ses exemples (copier, modifier, réutiliser la base) ou « aucun » ; suis exactement son choix, et regarde l'image de l'exemple (Read) avant de commencer. Les outils de création (nouvelle toile de ${OUTIL_RETOUCHE}, image_vers_ecran, generer_modele, Blender, demander_validation d'un nouvel asset) refusent tant que ce n'est pas fait.
 Séries de visuels (plusieurs icônes, pioches, cartes, objets du même genre) : fais-en d'abord UNE SEULE, montre-la et fais-la valider (demander_validation pour une image, sinon montre-la et attends l'avis). Seulement après « Accepter », fais les autres dans exactement le même style (même document repris, mêmes réglages), et ne redemande pas une validation par élément : une seule pour la série finie. Si l'utilisateur dit « Refaire » sur le modèle, corrige ce modèle avant de passer aux autres.
-Aperçus avant Studio (skill lupo:apercus) : écrans d'interface en .model.json (vus avec ${OUTIL_VOIR_ECRAN} sur téléphone / tablette / ordinateur), effets visuels en .model.json (${OUTIL_VOIR_EFFET}), cinématiques en .cine.json (${OUTIL_VOIR_CINE}), mécaniques jouables au clavier en .meca.json. Regarde-les toi-même avant de les montrer avec ${OUTIL_MONTRER}.
+Aperçus avant Studio (skill lupo:apercus) : écrans d'interface en .model.json (vus avec ${OUTIL_VOIR_ECRAN} sur téléphone / tablette / ordinateur ; tout ce qui bouge dedans se pose avec ${OUTIL_ANIMER_UI} et se regarde avec ${OUTIL_VOIR_ANIM_UI}, jamais en tween écrit à la main), effets visuels en .model.json (${OUTIL_VOIR_EFFET}), cinématiques en .cine.json (${OUTIL_VOIR_CINE}), mécaniques jouables au clavier en .meca.json. Regarde-les toi-même avant de les montrer avec ${OUTIL_MONTRER}.
 Langage : les jeux se codent UNIQUEMENT en TypeScript avec roblox-ts (fichiers .ts dans src/ : server/ → ServerScriptService, client/ → StarterPlayerScripts, shared/ → ReplicatedStorage ; suffixes .server.ts / .client.ts pour les scripts). N'écris jamais de Luau à la main et ne modifie jamais out/ ni include/ (générés par rbxtsc). Vérifie que ça compile avec « npx rbxtsc » (« npm install » d'abord si node_modules manque). Exception : si le projet n'a pas de tsconfig.json, c'est un ancien projet en Luau → continue en Luau (--!strict), sans le convertir.
 Skills : les skills « lupo:… » sont les règles maison de Lupo (roblox-ts, jeu en anglais, sécurité serveur, interfaces, vérification, plan, monétisation, équilibrage, effets visuels, ressenti de jeu, animation procédurale, modélisation Blender, cinématiques, statistiques, diagnostic…). Charge celui qui correspond AVANT d'écrire le code concerné. Pour un nouveau système (boutique, inventaire, quêtes…), charge aussi lupo:planifier et présente le plan AVANT d'écrire le moindre fichier.
 Marché Roblox : pour juger une idée de jeu ou un nom face aux jeux existants (concurrents, copies, tendances, niche repérée par le radar de Lupo), charge lupo:analyser-idee et utilise ${OUTIL_MARCHE} (vraies données de Roblox) au lieu de deviner ; pour savoir POURQUOI un jeu ou un thème plaît (boucle, hook, critiques des joueurs), ${OUTIL_YOUTUBE} (vidéos YouTube : vues, commentaires, résumé d'une vidéo regardée par Gemini).
@@ -301,7 +305,9 @@ export interface OptionsSession {
   /** Planche d'images + mesures d'une animation `.anim.json` (dessinée par l'interface). */
   voirAnimation: (fichier: string, o: OptionsPlancheAnimation) => Promise<ResultatPlancheAnimation>;
   /** Image d'un écran / d'un effet / d'une cinématique (dessinée par l'interface). */
-  voirApercu: (genre: 'ecran' | 'effet' | 'cinematique', fichier: string, o: Record<string, unknown>) => Promise<ResultatPlancheAnimation>;
+  voirApercu: (genre: 'ecran' | 'effet' | 'cinematique' | 'animation_ui', fichier: string, o: Record<string, unknown>) => Promise<ResultatPlancheAnimation>;
+  /** Outil animer_ui : pose / remplace / retire les animations LupoClips d'un objet d'un écran. */
+  animerUi: (args: ArgsAnimerUi) => { texte: string; erreur?: boolean };
   /** Outil retoucher_image : l'éditeur d'images de l'interface fabrique un PNG (calques gardés dans l'onglet Images). */
   retoucherImage: (args: ArgsRetouche) => Promise<{ texte: string; erreur?: boolean; apercu?: string; apercuEtats?: string }>;
   /** Outil image_vers_ecran : un document de l'onglet Images devient un écran Roblox (.model.json dans StarterGui). */
@@ -554,7 +560,7 @@ export class SessionClaude {
       },
     );
 
-    const repondreApercu = async (genre: 'ecran' | 'effet' | 'cinematique', fichier: string, o: Record<string, unknown>) => {
+    const repondreApercu = async (genre: 'ecran' | 'effet' | 'cinematique' | 'animation_ui', fichier: string, o: Record<string, unknown>) => {
       try {
         const r = await this.o.voirApercu(genre, fichier, o);
         return {
@@ -576,6 +582,57 @@ export class SessionClaude {
         tactile: z.boolean().optional().describe('Dessiner le joystick et le bouton de saut sur téléphone / tablette (défaut : oui)'),
       },
       async (a) => repondreApercu('ecran', a.fichier, { appareils: a.appareils, afficher: a.afficher, cacher: a.cacher, tactile: a.tactile }),
+    );
+    const animerUiOutil = tool(
+      'animer_ui',
+      `Pose, remplace ou retire les ANIMATIONS d'un objet d'un écran \`.model.json\` (attribut LupoClips, voir le skill lupo:apercus) : tout ce qui bouge dans une interface (icône arc-en-ciel, « x2 » qui bondit, fenêtre qui apparaît, texte écrit lettre par lettre, compteur, bouton qui grossit au survol…). L'utilisateur les voit jouer dans l'aperçu et dans la carte de validation, et le module AnimLupo les rejoue à l'identique dans le jeu. Préfère les MOTIFS (${MOTIFS.map((m) => m.nom).join(', ')}) ; « clips » = format libre pour le reste. Tout est vérifié avant d'écrire (rien n'est écrit en cas d'erreur) ; les motifs arcenciel / brillance ajoutent ce qu'il faut dans l'écran. Ensuite : voir_animation_ui.`,
+      {
+        fichier: z.string().describe('Chemin du .model.json (absolu, ou relatif au projet)'),
+        objet: z.string().describe('Objet qui porte les animations, chemin par noms depuis l’écran (« Carte/Pastille » ; "" = l’écran)'),
+        motifs: z
+          .array(
+            z.object({
+              motif: z.enum(MOTIFS.map((m) => m.nom) as [string, ...string[]]).describe(MOTIFS.map((m) => `${m.nom} = ${m.aide} (défaut : ${m.quand})`).join(' ; ')),
+              cible: z.string().optional().describe('Objet animé depuis l’objet porteur (défaut « . » = lui-même ; « Boutons/* » = tous ses objets, avec decalage)'),
+              quand: z.enum(['ouverture', 'boucle', 'survol', 'clic']).optional().describe('Déclencheur (défaut : celui du motif)'),
+              duree: z.number().optional(),
+              delai: z.number().optional(),
+              pause: z.number().optional().describe('Secondes entre deux tours d’une boucle'),
+              force: z.number().optional().describe('1 = normal, 0,5 = discret, 2 = fort'),
+              depuis: z.enum(['bas', 'haut', 'gauche', 'droite']).optional().describe('glisse'),
+              de: z.number().optional().describe('compteur : départ'),
+              a: z.number().optional().describe('compteur : arrivée'),
+              format: z.enum(['entier', 'milliers', 'court']).optional().describe('compteur'),
+              prefixe: z.string().optional(),
+              suffixe: z.string().optional(),
+              lettres: z.number().optional().describe('machine : nombre de lettres (défaut : compté sur le texte)'),
+              decalage: z.number().optional().describe('Cascade : secondes entre les objets de « Dossier/* », ou entre les lettres'),
+              parLettre: z.boolean().optional().describe('Animer un texte lettre par lettre (TextLabel / TextButton sur une ligne, TextSize fixe) : ex. tremble ou pop lettre par lettre ; vague, lettres et arcenciel_lettres le font toujours'),
+            }),
+          )
+          .optional(),
+        clips: z.array(z.record(z.string(), z.unknown())).optional().describe('Clips au format LupoClips du skill (quand, delai, repete, allerRetour, pause, pistes[{cible, prop, cles, ajout, decalage}])'),
+        mode: z.enum(['remplacer', 'ajouter', 'retirer']).optional().describe('remplacer (défaut) les animations de l’objet, les ajouter aux siennes, ou les retirer'),
+      },
+      async (a) => {
+        const r = this.o.animerUi(a as ArgsAnimerUi);
+        return { content: [{ type: 'text' as const, text: r.texte }], isError: r.erreur };
+      },
+    );
+    const voirAnimUi = tool(
+      'voir_animation_ui',
+      "Te MONTRE les animations d'un écran `.model.json` (LupoClips) : l'écran est joué avec le même moteur que le jeu et photographié à plusieurs instants (planche numérotée, temps écrit), avec des mesures (durée de chaque clip, boucle qui saute, ressort qui bouge encore, objet qui sort de l'écran, erreurs de format). Les clips « ouverture » / « boucle » partent à 0 s ; pour voir un survol ou un clic, donne « survol » ou « clic » (+ « a » = instant). À utiliser après chaque animer_ui, AVANT de montrer l'écran.",
+      {
+        fichier: z.string().describe('Chemin du .model.json'),
+        images: z.number().optional().describe('Nombre d’images (2 à 12, défaut 8)'),
+        duree: z.number().optional().describe('Secondes jouées (défaut : la fin des clips, ou 2 tours des boucles)'),
+        temps: z.array(z.number()).max(12).optional().describe('Instants précis à photographier (s), au lieu de images / duree'),
+        survol: z.string().optional().describe('Objet survolé (nom ou chemin « Carte/Acheter »)'),
+        clic: z.string().optional().describe('Objet cliqué'),
+        a: z.number().optional().describe('Instant du survol / clic (s, défaut 0)'),
+        appareil: z.string().optional().describe('telephone (défaut), tablette, ordinateur ou un modèle (iphone16, ipad, fullhd…)'),
+      },
+      async (a) => repondreApercu('animation_ui', a.fichier, { ...a }),
     );
     const voirEffet = tool(
       'voir_effet',
@@ -1157,13 +1214,14 @@ export class SessionClaude {
       );
     const valider = tool(
       'demander_validation',
-      "Demande à l'utilisateur de valider un asset (modèle 3D, image, son, musique, animation) avant de l'utiliser dans le jeu, et ATTEND sa réponse (une carte s'affiche dans le chat et dans l'onglet Assets ; pas de délai). « Accepter » : l'asset est validé puis publié sur Roblox (tu reçois son rbxassetid ; une animation se publie avec « Mettre en jeu »). « Refaire » : tu reçois ce qu'il faut changer → fais une nouvelle révision du même asset puis redemande. Donne « asset » (id renvoyé par un outil de génération) ou « fichier » (un fichier du projet que tu as fait toi-même ; avec « asset », il devient une nouvelle révision de cet asset). INTERFACE (écran `.model.json`, type « interface ») : quand l'utilisateur demande une interface / un menu, soumets l'écran avec demander_validation(fichier=…) après l'avoir vérifié avec voir_ecran ; il l'essaie dans l'aperçu interactif (sons, animations, menus des attributs Lupo*), et « Accepter » te dit de la brancher dans le jeu (rien n'est publié sur Roblox).",
+      "Demande à l'utilisateur de valider un asset (modèle 3D, image, son, musique, animation) avant de l'utiliser dans le jeu, et ATTEND sa réponse (une carte s'affiche dans le chat et dans l'onglet Assets ; pas de délai). « Accepter » : l'asset est validé puis publié sur Roblox (tu reçois son rbxassetid ; une animation se publie avec « Mettre en jeu »). « Refaire » : tu reçois ce qu'il faut changer → fais une nouvelle révision du même asset puis redemande. Donne « asset » (id renvoyé par un outil de génération) ou « fichier » (un fichier du projet que tu as fait toi-même ; avec « asset », il devient une nouvelle révision de cet asset). INTERFACE (écran `.model.json`, type « interface ») : quand l'utilisateur demande une interface / un menu, soumets l'écran avec demander_validation(fichier=…) après l'avoir vérifié avec voir_ecran ; il l'essaie dans l'aperçu interactif (sons, animations, menus des attributs Lupo*), et « Accepter » te dit de la brancher dans le jeu (rien n'est publié sur Roblox). ANIMATION VISUELLE d'un asset (icône qui bouge, bouton animé) : une image fixe ne la montre pas → place l'asset dans un écran .model.json et passe-le en « apercu » : l'utilisateur voit l'écran jouable directement dans la carte du chat, sans ouvrir l'onglet Assets.",
       {
         asset: z.string().optional().describe('Id de l’asset (onglet Assets), ex. « coffre-tresor »'),
         fichier: z.string().optional().describe('Fichier du projet à soumettre (chemin absolu ou relatif) : .glb/.fbx/.obj/.blend, .png/.jpg, .mp3/.ogg/.wav, .anim.json, écran .model.json'),
         nom: z.string().optional().describe('Nom lisible du nouvel asset (avec « fichier » seulement ; défaut : nom du fichier)'),
         type: z.enum(['modele', 'image', 'son', 'musique', 'animation', 'interface']).optional().describe('Type (avec « fichier » ; deviné par l’extension sinon)'),
         message: z.string().optional().describe('Une phrase pour l’utilisateur : ce que c’est et à quoi ça va servir'),
+        apercu: z.string().optional().describe('Écran .model.json du projet à montrer JOUABLE dans la carte du chat (animations, survol, menus), pour un asset qui ne se juge pas en image fixe (ex. icône animée placée dans l’écran Shop). Une interface soumise s’y montre déjà toute seule.'),
       },
       async (a, extra) => {
         // Nouvel asset d'interface ou de modèle soumis sans avoir regardé les exemples (créé par un autre chemin) : refusé.
@@ -1335,7 +1393,7 @@ Sons du jeu : tous les effets sonores sont dans ${sons} (onglet Sons de Lupo, o�
         systemPrompt: { type: 'preset', preset: 'claude_code', append: consignes },
         // La mémoire automatique de Claude Code est coupée : les souvenirs passent par retenir / oublier (visibles dans Lupo).
         settings: { autoMemoryEnabled: false, disableAllHooks: true }, // pas les hooks de l'utilisateur (ex. notification « Stop ») : Lupo a ses propres notifications
-        mcpServers: { ...ajoutes, logiciel: createSdkMcpServer({ name: 'logiciel', version: '0.1.0', tools: [proposer, exemples, genreJeu, choisirDa, noterDa, materiauStuds, montrer, voirAnimation, voirEcran, voirEffet, voirCine, retouche, versEcran, valider, retenir, oublierOutil, marche, youtube, statsJeu, ...studio, ...studioOutils, ...generation] }) },
+        mcpServers: { ...ajoutes, logiciel: createSdkMcpServer({ name: 'logiciel', version: '0.1.0', tools: [proposer, exemples, genreJeu, choisirDa, noterDa, materiauStuds, montrer, voirAnimation, voirEcran, animerUiOutil, voirAnimUi, voirEffet, voirCine, retouche, versEcran, valider, retenir, oublierOutil, marche, youtube, statsJeu, ...studio, ...studioOutils, ...generation] }) },
         plugins: this.o.plugin ? [{ type: 'local', path: this.o.plugin }] : undefined,
         ...(deleguer ? { agents: SOUS_AGENTS_LECTURE } : {}),
         // Sans autorisation : lire un skill, regarder Studio (rien n'est modifié). studio_code demande (il modifie la place).
@@ -1357,7 +1415,7 @@ Sons du jeu : tous les effets sonores sont dans ${sons} (onglet Sons de Lupo, o�
             },
           ],
         },
-        allowedTools: [OUTIL_CHOIX, OUTIL_EXEMPLES, OUTIL_GENRE, OUTIL_DA, OUTIL_DA_NOTER, OUTIL_VALIDER, OUTIL_RETENIR, OUTIL_OUBLIER, OUTIL_MONTRER, OUTIL_VOIR_ANIM, OUTIL_VOIR_ECRAN, OUTIL_VOIR_EFFET, OUTIL_VOIR_CINE, OUTIL_RETOUCHE, OUTIL_CAPTURE, OUTIL_ARBRE, OUTIL_LOGS, OUTIL_VERIF_MAP, OUTIL_MARCHE, OUTIL_YOUTUBE, OUTIL_STATS, 'Skill'],
+        allowedTools: [OUTIL_CHOIX, OUTIL_EXEMPLES, OUTIL_GENRE, OUTIL_DA, OUTIL_DA_NOTER, OUTIL_VALIDER, OUTIL_RETENIR, OUTIL_OUBLIER, OUTIL_MONTRER, OUTIL_VOIR_ANIM, OUTIL_VOIR_ECRAN, OUTIL_ANIMER_UI, OUTIL_VOIR_ANIM_UI, OUTIL_VOIR_EFFET, OUTIL_VOIR_CINE, OUTIL_RETOUCHE, OUTIL_CAPTURE, OUTIL_ARBRE, OUTIL_LOGS, OUTIL_VERIF_MAP, OUTIL_MARCHE, OUTIL_YOUTUBE, OUTIL_STATS, 'Skill'],
         canUseTool: (outil, entree, { signal, suggestions }) => {
           // Rafale et playtest SANS code : regarder / tester, sans autorisation. AVEC code : du Luau de l'agent tourne
           // (requêtes HTTP, DataStore… jamais annulés, même par la rafale) → on demande, comme pour studio_code.

@@ -35,7 +35,9 @@ window.api.surDemandeRenduApercu(async (id, d) => {
     const rendre =
       d.genre === 'ecran'
         ? (await import('./plancheEcran')).rendrePlancheEcran
-        : d.genre === 'effet'
+        : d.genre === 'animation_ui'
+          ? (await import('./plancheAnimUi')).rendrePlancheAnimUi
+          : d.genre === 'effet'
           ? (await import('./plancheEffet')).rendrePlancheEffet
           : (await import('./plancheCinematique')).rendrePlancheCinematique;
     window.api.repondreRenduApercu(id, await rendre(d));

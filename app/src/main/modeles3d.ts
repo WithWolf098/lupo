@@ -307,7 +307,7 @@ export async function imageRoblox(projet: string, id: string): Promise<string | 
  * (les `.dds` sont décodés par l'interface). Seulement des images sous content/textures. null si introuvable.
  */
 export function textureStudio(adresse: string): { type: 'png' | 'jpg' | 'dds'; base64: string } | null {
-  const m = /^rbxasset:\/\/(textures\/[\w\-./]+\.(png|jpe?g|dds))$/i.exec(adresse.trim());
+  const m = /^rbxasset:\/\/(textures\/[\w\-./@]+\.(png|jpe?g|dds))$/i.exec(adresse.trim());
   const contenu = contenuStudio();
   if (!m || !contenu || m[1].includes('..')) return null;
   const f = path.join(contenu, ...m[1].split('/'));

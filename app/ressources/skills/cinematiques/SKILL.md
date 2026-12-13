@@ -9,6 +9,18 @@ description: Cinématiques d'un jeu Roblox en roblox-ts — caméra Scriptable a
 
 Toujours passer par le `.cine.json`, même pour une petite scène : `voir_cinematique` est un outil de Lupo, **pas un outil Studio** (il marche Studio fermé). Positions inconnues (map pas encore faite) : décor en formes simples autour de (0, 0, 0) ou de la SpawnLocation, et le dire à l'utilisateur.
 
+**Vraie échelle** : le `.cine.json` utilise les positions et tailles du jeu, en studs. Un grand acteur reçoit `hauteur` (boss de 104 studs → `"hauteur": 104`) ; jamais de scène réduite avec un multiplicateur dans le code (`CINE_SCALE`). Chaque acteur a sa forme (`type` : traineau, voiture, bateau, avion, animal, objet) ou son vrai modèle (`modele`) : détails dans lupo:apercus.
+
+## Mise en scène (ce qui rend une cinématique lisible)
+- **Un sujet par plan** : le joueur doit comprendre l'image en un coup d'œil. Un plan = 1,5 à 4 s.
+- **Enchaînement type** : plan large qui situe (où on est, qui arrive) → plans plus serrés sur l'action → gros plan pour la révélation ou l'émotion → recul final qui rend la main au joueur.
+- **Couper pendant un mouvement** (le saut, l'impact), pas dans un moment vide.
+- **Règle des 180°** : garde la caméra du même côté de la direction du mouvement (ou de la ligne entre deux acteurs) d'un plan à l'autre ; sinon l'acteur a l'air de faire demi-tour.
+- **Angle** : contre-plongée (caméra basse qui regarde vers le haut) = puissant, menaçant (boss) ; plongée = petit, en danger.
+- **Cadre** : sujet sur un tiers de l'image plutôt qu'au centre ; laisse de l'espace devant un acteur qui avance (il entre dans le cadre, il n'en sort pas).
+- **FOV** : 70 = vue normale de Roblox ; 40-55 = gros plan, tension ; 80 et plus = vitesse. Un seul mouvement de caméra à la fois (travelling OU zoom OU rotation).
+- Vérifie avec `voir_cinematique` : chaque image doit montrer clairement le `plan` annoncé.
+
 ## Règles
 - **Une cinématique se joue sur le client.** Le serveur décide *quand* (boss qui apparaît, quête finie) et envoie `FireClient(joueur, "ArriveeBoss")` (ou `FireAllClients`). Il ne touche jamais à la caméra.
 - Pendant qu'elle joue, le serveur continue : rendre le joueur invulnérable / figer les ennemis côté serveur si la scène dure (sinon il meurt pendant le film).
@@ -100,6 +112,33 @@ export function jouer(cles: Cle[], pendant?: (t: number) => void): void {
 ## Chemins courbes (survol, tour de la map)
 Un tween va en ligne droite. Pour une courbe : évaluer une **Bézier** ou une **Catmull-Rom** à chaque image dans `RenderStepped` (`camera.CFrame = CFrame.lookAt(point(t), cible(t))`), avec un easing appliqué à `t` (`TweenService.GetValue(alpha, style, sens)`). Garder la cible qui bouge doucement aussi (sinon la caméra « vise » en saccades).
 
+## Faire bouger les acteurs (traîneau, véhicule, boss qui arrive)
+Mêmes règles que l'aperçu, pour que le jeu montre ce qui a été validé : ligne droite entre deux clés du `trajet` (même temps), l'acteur regarde où il va (devant = -Z = LookVector), les véhicules penchent dans les pentes ; arrêté, il reprend sa `rotation`.
+```ts
+export interface CleTrajet { t: number; position: Vector3 } // position = point au sol sous l'acteur
+
+/** Pose un Model (Anchored, pivot au centre) sur son trajet à l'instant t. `repos` = rotation (degrés) quand il est arrêté. */
+export function poserSurTrajet(modele: Model, trajet: CleTrajet[], t: number, vehicule: boolean, repos = 0) {
+	const demiHauteur = modele.GetExtentsSize().Y / 2;
+	let b = trajet.findIndex((k) => k.t > t);
+	const fini = b === -1;
+	if (fini) b = trajet.size() - 1;
+	const a = math.max(0, b - 1);
+	const ka = trajet[a];
+	const kb = trajet[b];
+	const x = a === b || kb.t <= ka.t ? (fini ? 1 : 0) : math.clamp((t - ka.t) / (kb.t - ka.t), 0, 1);
+	const pos = ka.position.Lerp(kb.position, x).add(new Vector3(0, demiHauteur, 0));
+	const dir = kb.position.sub(ka.position);
+	const horiz = new Vector3(dir.X, 0, dir.Z);
+	const bouge = a !== b && !fini && t >= trajet[0].t && horiz.Magnitude > 1e-3 && horiz.Magnitude > math.abs(dir.Y) * 0.25;
+	if (bouge) modele.PivotTo(CFrame.lookAt(pos, pos.add(vehicule ? dir : horiz)));
+	else modele.PivotTo(new CFrame(pos).mul(CFrame.Angles(0, math.rad(repos), 0)));
+}
+```
+- **Acteur de décor** (traîneau qui passe, véhicule) : le client clone le modèle (ReplicatedStorage), l'ancre, appelle `poserSurTrajet` dans `pendant(t)` du lecteur, et le détruit dans le `finally`. Si le modèle ne regarde pas vers -Z, ajoute la même `rotationModele` que dans le `.cine.json` (`.mul(CFrame.Angles(0, math.rad(rotationModele), 0))`).
+- **Acteur du jeu** (boss qui va combattre) : le serveur le fait apparaître à sa position finale à la fin de la scène ; pendant la scène, le client montre une copie locale qui suit le trajet, puis la retire.
+- **Ralenti / arrêt sur image** : l'acteur avance au temps de la scène (ralenti), pas au temps du film : garde un temps de scène qui avance à la `vitesse` du ralenti (0 pendant un arrêt).
+
 ## Synchroniser
 - **Effets** : `pendant(t)` déclenche `Effets.jouer(...)` (lupo:effets-visuels) quand `t` passe un marqueur (garder un drapeau « déjà joué »).
 - **Animations** de personnages : `animator.LoadAnimation(anim).Play()` au bon temps ; ou des marqueurs dans l'animation (`track.GetMarkerReachedSignal("Impact")`).
@@ -113,7 +152,8 @@ Un tween va en ligne droite. Pour une courbe : évaluer une **Bézier** ou une *
 - À plusieurs joueurs : une scène vue par tous (arrivée du boss) se lance pour tous en même temps (`FireAllClients` avec l'heure de départ `Workspace.GetServerTimeNow()` pour rester calés).
 
 ## Liste de contrôle
-- [ ] `.cine.json` regardé avec `voir_cinematique` et validé avant le code.
+- [ ] `.cine.json` regardé avec `voir_cinematique` et validé avant le code ; vraie échelle, chaque acteur avec sa forme ou son vrai modèle.
+- [ ] Acteurs du jeu posés avec `poserSurTrajet` (mêmes trajets que le fichier), copies locales retirées à la fin.
 - [ ] Caméra pilotée seulement par le client ; serveur = déclencheur.
 - [ ] `finally` remet caméra, FOV, contrôles, CoreGui, HUD, bandes.
 - [ ] Bouton Passer ; scène d'histoire jouée une seule fois (profil).

@@ -6,6 +6,11 @@ export const EN_ECRAN_INTERACTIF: Record<string, string> = {
   'Envoyé.': 'Sent.',
   "Recommencer : remettre l'écran comme au départ": 'Restart: put the screen back as it was',
   'Alt + clic : régler un objet': 'Alt + click: tune an object',
+  'Animations : {e}': 'Animations: {e}',
+  'Reprendre les animations': 'Resume the animations',
+  'Mettre les animations en pause': 'Pause the animations',
+  'Rejouer les animations depuis le début': 'Replay the animations from the start',
+  'Temps : glisse pour voir un instant précis': 'Time: drag to see a precise moment',
   // ---- InspecteurEcran.tsx ----
   '(racine)': '(root)',
   'Fermer (Échap)': 'Close (Esc)',

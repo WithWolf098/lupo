@@ -243,8 +243,12 @@ function creerFenetre(): void {
             projet: string;
             fichier: string;
             options?: Record<string, unknown>;
+            sortie?: string;
           };
-          console.log('[test] aperçu →\n' + (await rendreApercu(t.genre, t.projet, t.fichier, t.options ?? {}, () => null)).texte);
+          const r = await rendreApercu(t.genre, t.projet, t.fichier, t.options ?? {}, () => null);
+          console.log('[test] aperçu →\n' + r.texte);
+          // « sortie » : la planche est aussi enregistrée (pour la regarder).
+          if (t.sortie && r.image) fs.writeFileSync(t.sortie, Buffer.from(r.image, 'base64'));
         } catch (e) {
           console.log('[test] aperçu erreur :', e);
         }

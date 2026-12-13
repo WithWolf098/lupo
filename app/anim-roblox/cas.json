@@ -1,0 +1,23 @@
+{
+  "x": [0, 0.05, 0.1, 0.2, 0.25, 0.3, 0.4, 0.45, 0.5, 0.55, 0.6, 0.7, 0.75, 0.8, 0.9, 0.95, 1],
+  "ressorts": [[4, 0.3], [3, 1], [2, 1.6]],
+  "temps": [0, 0.05, 0.13, 0.2, 0.37, 0.5, 0.81, 1, 1.42, 2, 2.65, 3.3, 5.01],
+  "compteurs": [0, 7, 999, 1000, 1005, 1234, 99999, 150000, 1234567, 999999, -4321, 2500000000],
+  "clips": [
+    [
+      { "quand": "boucle", "allerRetour": true, "pause": 0.1, "pistes": [
+        { "cible": "Icone", "prop": "Position", "ajout": true, "cles": [[0, [[0, 0], [0, 0]]], [0.4, [[0, 0], [0, -8]], "Sine.Out"]] },
+        { "cible": "Icone", "prop": "Rotation", "cles": [[0, -6], [0.2, 6, "Back.InOut"], [0.4, -6, "Elastic.Out"]] } ] },
+      { "quand": "ouverture", "delai": 0.2, "repete": 2, "pistes": [
+        { "cible": "Boutons/*", "prop": "UIScale.Scale", "decalage": 0.1, "cles": [[0, 0], [0.3, 1, ["Ressort", 3, 0.4]]] },
+        { "cible": ".", "prop": "BackgroundColor3", "cles": [[0, [255, 0, 0]], [0.5, [0, 0, 255], "Bounce.InOut"], [1, [0, 255, 0], "Circular.In"]] } ] },
+      { "quand": "ouverture", "pistes": [
+        { "prop": "Compteur", "format": "court", "prefixe": "x", "suffixe": " coins", "cles": [[0, 0], [1, 1234567, "Exponential.Out"]] },
+        { "prop": "MaxVisibleGraphemes", "cles": [[0, 0], [2, 37, "Linear"]] },
+        { "prop": "Visible", "cles": [[0, false], [0.5, true], [1.2, false]] },
+        { "prop": "Text", "cles": [[0, "Prêt"], [1, "Go !", "Constant"]] } ] },
+      { "quand": "boucle", "pistes": [{ "cible": "Icone", "prop": "UIGradient.Offset", "cles": [[0, [-1, 0]], [2, [1, 0], "Linear"]] }] }
+    ],
+    [ { "quand": "jamais", "pistes": [{ "prop": "Rotation", "cles": [[0, 0], [0.5, "x"], [0.2, 3]] }, { "cles": [] }] } ]
+  ]
+}

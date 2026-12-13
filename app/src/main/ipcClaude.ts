@@ -26,6 +26,7 @@ import { ecrireReglagesFichier, lireReglagesFichier, prefsDe } from './reglages'
 import { binaireClaude, envClaude } from './compteClaude';
 import { estEcranFichier, montrerModele, rendreApercu, voirAnimation } from './apercusAgents';
 import { ecrireDansService, envoyerImageEcran, imageVersEcran, retoucherImage } from './images';
+import { animerUi } from './animationsUi';
 import { exemplesPourAgent } from './ipcInspirations';
 import { definirGenreProjet, genreDuProjet } from './inspirations';
 import { appliquerChoixStyle, optionsStyles, preparerMateriauStuds, styleDuProjet } from './styles3d';
@@ -90,6 +91,7 @@ export function brancherIpcClaude(): void {
           voirAnimation: (f, o) => voirAnimation(projet, f, o),
           retoucherImage: (a) => retoucherImage(projet, a),
           imageVersEcran: (a) => imageVersEcran(projet, a),
+          animerUi: (a) => animerUi(projet, a),
           materiauStuds: () =>
             preparerMateriauStuds(
               ressource('styles3d'),
@@ -98,7 +100,7 @@ export function brancherIpcClaude(): void {
             ),
           voirApercu: (genre, f, o) =>
             rendreApercu(genre, projet, f, o, (abs) =>
-              genre === 'ecran'
+              genre === 'ecran' || genre === 'animation_ui'
                 ? estEcranFichier(abs)
                   ? null
                   : 'voir_ecran lit un .model.json dont la racine est un ScreenGui (ou une Frame, ou un dossier de ScreenGui).'

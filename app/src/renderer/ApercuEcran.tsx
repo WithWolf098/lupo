@@ -4,7 +4,7 @@ import type { FichierSons } from '../shared/api';
 import { api, messageErreur } from './api';
 import { magasinDe, nomAgent } from './agents';
 import { modifierEcran, type Modification } from './editionEcran';
-import { IAlerte, ICode, IListe, IOeil, IRestaurer, IX } from './icones';
+import { IAlerte, ICode, IListe, ILecture, IOeil, IPause, IRestaurer, IX } from './icones';
 import { InspecteurEcran } from './InspecteurEcran';
 import {
   actionsDuClic,
@@ -19,6 +19,7 @@ import {
   visibilitesEtats,
 } from './interactionsEcran';
 import { agentPourDemande } from './TableauJeu';
+import { animActive, avancerAnim, ecranAnime, evenementAnim, lireAnimations, MOTEUR_ANIM, remettreAnim } from './animEcran';
 import { t, tn } from './i18n';
 import {
   APPAREILS,
@@ -237,6 +238,111 @@ export function ApercuEcran({ chemin, projet, onTexte }: { chemin: string; proje
   }, [noeuds]);
   useEffect(() => () => cancelAnimationFrame(boucle.current), []);
 
+  // ---------- Animations LupoClips (même moteur que le module AnimLupo du jeu) ----------
+  const anim = useMemo(() => (racine ? lireAnimations(racine) : null), [racine]);
+  const [imageAnim, setImageAnim] = useState(0);
+  const boucleAnim = useRef(0);
+  const visiblesAnim = useRef(new Set<string>());
+  const survolsAnim = useRef(new Set<string>());
+  const [pauseAnim, setPauseAnim] = useState(false);
+  const pauseRef = useRef(false);
+  const tempsAnim = useRef(0);
+  /** Longueur du curseur de temps : fin du plus long clip, ou 2 tours des boucles (8 s au plus). */
+  const dureeAnim = useMemo(() => {
+    if (!anim) return 0;
+    let d = 0;
+    for (const b of anim.branches) {
+      const t = MOTEUR_ANIM.dureeTotale(b.clip, b.nbCibles);
+      d = Math.max(d, t >= 0 ? t : b.clip.delai + 2 * (b.clip.duree + b.clip.pause));
+    }
+    return Math.min(8, Math.max(1, d));
+  }, [anim]);
+
+  /** Fait tourner les animations tant qu'il en reste une en cours (une image = un nouveau dessin). */
+  const lancerAnim = useCallback(() => {
+    if (!anim) return;
+    cancelAnimationFrame(boucleAnim.current);
+    let avant = performance.now();
+    const image = () => {
+      const maintenant = performance.now();
+      const dt = Math.min(0.1, (maintenant - avant) / 1000);
+      avant = maintenant;
+      if (pauseRef.current) return;
+      tempsAnim.current += dt;
+      if (avancerAnim(anim, dt)) setImageAnim((x) => x + 1);
+      if (animActive(anim)) boucleAnim.current = requestAnimationFrame(image);
+    };
+    setImageAnim((x) => x + 1);
+    boucleAnim.current = requestAnimationFrame(image);
+  }, [anim]);
+  useEffect(() => () => cancelAnimationFrame(boucleAnim.current), []);
+
+  useEffect(() => {
+    visiblesAnim.current = new Set();
+    survolsAnim.current = new Set();
+    tempsAnim.current = 0;
+    if (anim?.erreurs.length) signaler(t('Animations : {e}', { e: anim.erreurs[0] }));
+  }, [anim]);
+
+  // Objet porteur d'animations qui devient visible (écran chargé, menu ouvert) : ses clips « ouverture » / « boucle » partent.
+  useEffect(() => {
+    if (!anim?.porteurs.size || !racine) return;
+    const visible = (n: NoeudUi) => {
+      for (let x: NoeudUi | undefined = n; x; x = x.parent) {
+        if (x === racine) return true;
+        const champ = x.classe === 'ScreenGui' ? 'Enabled' : 'Visible';
+        const brut = x.p[champ];
+        const v = brut && typeof brut === 'object' && !Array.isArray(brut) ? Object.values(brut)[0] : brut;
+        if (!(forces.get(x.id) ?? v !== false)) return false;
+      }
+      return true;
+    };
+    const maintenant = new Set<string>();
+    let part = false;
+    for (const id of anim.porteurs) {
+      const n = noeuds.get(id);
+      if (!n || !visible(n)) continue;
+      maintenant.add(id);
+      if (!visiblesAnim.current.has(id) && evenementAnim(anim, id, 'montre')) part = true;
+    }
+    visiblesAnim.current = maintenant;
+    if (part) lancerAnim();
+  }, [anim, forces, noeuds, racine, lancerAnim]);
+
+  /** Pause / reprise des animations. */
+  function basculerPause() {
+    pauseRef.current = !pauseRef.current;
+    setPauseAnim(pauseRef.current);
+    if (!pauseRef.current && anim) {
+      lancerAnim();
+    }
+  }
+
+  /** Curseur de temps : rejoue depuis le début jusqu'à `t` (pas de 1/60 s, comme le jeu), puis reste en pause. */
+  function allerA(t: number) {
+    if (!anim) return;
+    cancelAnimationFrame(boucleAnim.current);
+    pauseRef.current = true;
+    setPauseAnim(true);
+    remettreAnim(anim);
+    for (const id of visiblesAnim.current) evenementAnim(anim, id, 'montre');
+    for (let x = 0; x + 1 / 120 < t; x += 1 / 60) avancerAnim(anim, 1 / 60);
+    tempsAnim.current = t;
+    setImageAnim((x) => x + 1);
+  }
+
+  /** Survol pour les clips « survol » : l'objet sous la souris et tous ses parents. */
+  function survolAnim(id: string | undefined) {
+    if (!anim?.porteurs.size) return;
+    const chaine = new Set<string>();
+    for (let x = id ? noeuds.get(id) : undefined; x; x = x.parent) if (anim.porteurs.has(x.id)) chaine.add(x.id);
+    let part = false;
+    for (const p of chaine) if (!survolsAnim.current.has(p) && evenementAnim(anim, p, 'entre')) part = true;
+    for (const p of survolsAnim.current) if (!chaine.has(p) && evenementAnim(anim, p, 'sort')) part = true;
+    survolsAnim.current = chaine;
+    if (part) lancerAnim();
+  }
+
   /** Survol d'un bouton (animation « au survol », qui repart d'où elle en était). */
   function changerSurvol(nouveau: string | undefined) {
     if (nouveau === survol) return;
@@ -278,6 +384,7 @@ export function ApercuEcran({ chemin, projet, onTexte }: { chemin: string; proje
     const r = reglagesDe(n);
     clics.current.set(id, performance.now() / 1000);
     animer();
+    if (anim && evenementAnim(anim, id, 'clic')) lancerAnim();
     void jouerSonBouton(r, sons).then((err) => err && signaler(err));
     if (!avecAction) return;
     const changements = actionsDuClic(racine, n, r);
@@ -292,6 +399,16 @@ export function ApercuEcran({ chemin, projet, onTexte }: { chemin: string; proje
   }
 
   function recommencer() {
+    // Animations rejouées depuis le début (l'effet de visibilité relance les clips « ouverture » / « boucle »).
+    if (anim) {
+      remettreAnim(anim);
+      visiblesAnim.current = new Set();
+      survolsAnim.current = new Set();
+      tempsAnim.current = 0;
+      pauseRef.current = false;
+      setPauseAnim(false);
+      setImageAnim((x) => x + 1);
+    }
     setForces(new Map());
     setDefilement(new Map());
     clics.current.clear();
@@ -364,7 +481,7 @@ export function ApercuEcran({ chemin, projet, onTexte }: { chemin: string; proje
     const ctx = cv.getContext('2d')!;
     ctx.setTransform(f * dpr, 0, 0, f * dpr, 0, 0);
     setResultat(
-      dessinerEcran(ctx, racine, {
+      dessinerEcran(ctx, anim?.branches.length ? ecranAnime(racine, anim) : racine, {
         appareil,
         images: images.current,
         // États des boutons (calques « État … ») par-dessus les menus ouverts / fermés.
@@ -379,7 +496,7 @@ export function ApercuEcran({ chemin, projet, onTexte }: { chemin: string; proje
         contours: { survol: alt ? survolEdition : undefined, choisi: noeudChoisi?.id },
       }),
     );
-  }, [racine, appareil, taille, forces, defilement, survol, appui, tactile, barre, fond, pret, effets, alt, survolEdition, noeudChoisi]);
+  }, [racine, appareil, taille, forces, defilement, survol, appui, tactile, barre, fond, pret, effets, alt, survolEdition, noeudChoisi, anim, imageAnim]);
 
   /** Point de l'écran (en points Roblox) sous la souris. */
   const pointEcran = (e: React.MouseEvent | React.WheelEvent) => {
@@ -425,6 +542,7 @@ export function ApercuEcran({ chemin, projet, onTexte }: { chemin: string; proje
         className="ecran-scene"
         onMouseLeave={() => {
           changerSurvol(undefined);
+          survolAnim(undefined);
           setAppui(undefined);
           setSurvolEdition(undefined);
         }}
@@ -437,7 +555,10 @@ export function ApercuEcran({ chemin, projet, onTexte }: { chemin: string; proje
             const p = pointEcran(e);
             if (e.altKey !== alt) setAlt(e.altKey);
             if (e.altKey) setSurvolEdition(cibleEdition(objetEditableSous(resultat, p.x, p.y))?.id);
-            else changerSurvol(objetSous(resultat, p.x, p.y));
+            else {
+              changerSurvol(objetSous(resultat, p.x, p.y));
+              survolAnim(objetEditableSous(resultat, p.x, p.y));
+            }
           }}
           onMouseDown={(e) => {
             if (e.button !== 0) return;
@@ -631,6 +752,26 @@ export function ApercuEcran({ chemin, projet, onTexte }: { chemin: string; proje
       )}
 
       <div className="apercu-bas">
+        {!!anim?.branches.length && (
+          <span className="apercu-anim">
+            <button className="bouton-icone" title={pauseAnim ? t('Reprendre les animations') : t('Mettre les animations en pause')} onClick={basculerPause}>
+              {pauseAnim ? <ILecture width={13} height={13} /> : <IPause width={13} height={13} />}
+            </button>
+            <button className="bouton-icone" title={t('Rejouer les animations depuis le début')} onClick={recommencer}>
+              <IRestaurer width={13} height={13} />
+            </button>
+            <input
+              type="range"
+              min={0}
+              max={dureeAnim}
+              step={0.01}
+              value={Math.min(dureeAnim, tempsAnim.current)}
+              title={t('Temps : glisse pour voir un instant précis')}
+              onChange={(e) => allerA(Number(e.target.value))}
+            />
+            <span className="apercu-anim-temps">{tempsAnim.current.toFixed(2).replace('.', ',')} s</span>
+          </span>
+        )}
         {racine &&
           !erreur &&
           (problemes.length ? (

@@ -73,6 +73,31 @@ L'aperçu de l'utilisateur est **jouable** : un clic sur un bouton joue son son,
   1. copie le module à côté de ce SKILL.md : `BoutonsLupo.ts` → `src/shared/BoutonsLupo.ts`, ou `BoutonsLupo.luau` → un ModuleScript de ReplicatedStorage ; il rejoue exactement l'aperçu (mêmes formules) ;
   2. côté client, une fois l'écran dans PlayerGui : `brancherBoutons(ecran, (nom) => jouerSon(nom))` (TS, `jouerSon` de `shared/sons`) ou `BoutonsLupo.brancher(ecran, jouerSonParNom)` (Luau) ;
   3. branche les vraies actions (acheter, équiper…) sur `Activated`, avec le serveur qui vérifie (skill lupo:serveur-securise) ; garde les attributs Lupo* dans le fichier.
+  4. si l'écran a des attributs `LupoClips` : copie aussi `AnimLupo.ts` → `src/shared/AnimLupo.ts` (ou `AnimLupo.luau` → ModuleScript de ReplicatedStorage) et appelle `brancherAnimations(ecran)` côté client.
+
+### Animations d'interface (`LupoClips`) : tout ce qui bouge, vu dans l'aperçu AVANT Roblox
+
+Icône arc-en-ciel, « x2 » qui bondit, fenêtre qui apparaît, titre écrit lettre par lettre, compteur qui monte, bouton qui grossit au survol : c'est l'attribut **`LupoClips`** (texte JSON, une liste de clips) sur l'objet qui porte l'animation.
+
+**Comment faire** :
+1. **Plan d'abord** quand l'écran reçoit plusieurs animations et que l'utilisateur ne les a pas toutes décrites : propose la liste en une fois (objet → effet → quand, ex. « Pastille → arc-en-ciel en boucle ; X2 → petits bonds ; Fenêtre → pop à l'ouverture ; Acheter → grossit au survol + brillance ») et attends son accord. Une demande précise (« fais bondir le x2 ») se fait directement.
+2. **`animer_ui`** pose les animations : de préférence avec des **motifs** (`pop`, `glisse`, `fondu`, `bond`, `flotte`, `pulse`, `coeur`, `tourne`, `balance`, `tremble`, `arcenciel`, `brillance`, `survol`, `clic`, `machine`, `compteur`, et **lettre par lettre** `vague`, `lettres`, `arcenciel_lettres` ; réglables avec `duree`, `delai`, `pause`, `force`, `cible`, `decalage`… ; `parLettre: true` anime n'importe quel motif lettre par lettre, ex. `tremble`) ; `clips` (format ci-dessous) pour le reste. Il vérifie tout avant d'écrire et crée ce que demandent `arcenciel` (UIGradient, ou calque « Reflet » sur une image) et `brillance` (enfant « Brillance »). Ne modifie pas LupoClips à la main.
+3. **`voir_animation_ui`** : planche d'images à plusieurs instants + mesures (boucle qui saute, ressort qui bouge encore, objet qui sort de l'écran) ; `survol` / `clic` + `a` pour voir ces clips-là. Corrige, puis `demander_validation` (l'utilisateur la voit jouer dans la carte du chat, avec pause, rejouer et curseur de temps).
+
+Format des clips (pour `clips` d'`animer_ui`) : L'aperçu (et la carte de validation du chat) les joue en vrai ; le module **`AnimLupo`** les rejoue dans le jeu avec le même moteur (mêmes formules, vérifiées identiques). N'écris pas de tween à la main pour ces effets.
+
+```json
+"attributes": { "LupoClips": "[{\"quand\":\"boucle\",\"allerRetour\":true,\"pistes\":[{\"cible\":\"X2\",\"prop\":\"Position\",\"ajout\":true,\"cles\":[[0,[0,0,0,0]],[0.35,[0,0,0,-10],\"Sine.Out\"]]}]}]" }
+```
+
+- **Clip** : `quand` = `ouverture` (une fois quand l'objet devient visible : écran chargé, menu ouvert) · `boucle` (sans fin) · `survol` (joue à l'entrée de la souris, revient en arrière à la sortie) · `clic` (bouton) ; `delai` (s), `repete` (nombre de répétitions, -1 = sans fin), `allerRetour`, `pause` (s entre deux tours), `pistes`.
+- **Piste** : `cible` (`"."` = l'objet, `"Icone"`, `"Menu/Titre"`, `"Boutons/*"` = tous ses objets d'interface, ordre LayoutOrder puis nom) ; `prop` ; `cles` = `[temps, valeur, courbe]` (la courbe est celle du segment qui ARRIVE à la clé ; défaut `Quad.Out`) ; `ajout: true` = valeurs ajoutées à la valeur du fichier (bonds, secousses) ; `decalage` (s) = cascade entre les cibles de `*`.
+- **Propriétés** : toute propriété nombre / UDim2 `[sx, ox, sy, oy]` / Vector2 / couleur `[r, g, b]` / texte / booléen (`Position`, `Size`, `Rotation`, `AnchorPoint`, `BackgroundTransparency`, `ImageTransparency`, `TextTransparency`, `BackgroundColor3`, `ImageColor3`, `TextColor3`, `Visible`, `Text`…) ; sous-objets `UIScale.Scale` (UIScale créé s'il manque : grossir / pop-in sans bouger la mise en page), `UIGradient.Offset` / `UIGradient.Rotation` (le UIGradient doit exister), `UIStroke.Thickness` / `UIStroke.Transparency` / `UIStroke.Color`, `UICorner.CornerRadius`.
+- **Lettre par lettre** : `"parLettre": true` sur une piste dont la cible est un TextLabel / TextButton : le texte est découpé en une étiquette par lettre (même police, couleurs, contour et dégradé ; placée exactement là où Roblox dessine le texte) et chaque lettre devient une cible, avec `decalage` entre elles (vague : `Position` + `ajout` + `allerRetour` ; couleurs : `TextColor3` ; pop : `UIScale.Scale`). Conditions : une seule ligne, `TextSize` fixe (pas TextScaled), pas de RichText.
+- **Texte** : `MaxVisibleGraphemes` de 0 au nombre de lettres = machine à écrire ; `prop: "Compteur"` + `format` (`entier`, `milliers` → 1,234,567, `court` → 1.2M) + `prefixe` / `suffixe` = nombre qui monte (écrit dans `Text`).
+- **Courbes** : `Linear`, `Constant` (saut), `<Style>.<In|Out|InOut>` avec Style = Sine, Quad, Cubic, Quart, Quint, Exponential, Circular, Back (dépasse puis revient), Bounce, Elastic ; ressort `["Ressort", fréquence Hz, amortissement]` (0,3-0,5 = rebondit, 1 = sans rebond).
+- **Recettes** : pop-in = `UIScale.Scale` 0 → 1 en 0,4 s `Back.Out` ; bond en boucle = `Position` avec `ajout` 0 → -10 px `Sine.Out` + `allerRetour` ; arc-en-ciel = UIGradient aux couleurs de l'arc-en-ciel (1re = dernière) + `UIGradient.Rotation` 0 → 360 en 2 s `Linear`, `boucle` — sur un objet **blanc** (le dégradé se multiplie avec la couleur) ; sur une **icône colorée** (pièce dorée…), mets le dégradé sur un **calque** : enfant ImageLabel « Reflet » avec la même image, `Size` [[1,0],[1,0]], `ImageTransparency` 0,35, son UIGradient et son clip (les détails de l'icône restent visibles ; vérifié dans Studio). Directement sur l'icône = couleurs plus vives mais l'or disparaît ; brillance = UIGradient en `Transparency` sur une bande + `UIGradient.Offset` [-1,0] → [1,0] avec `pause` ; survol = `UIScale.Scale` 1 → 1,08 avec un ressort.
+- Une erreur de format s'affiche dans l'aperçu (« Animations : … ») et dans la sortie du jeu : corrige-la avant `demander_validation`.
 
 ## 2. Effets (`.model.json`, format de la synchro de Lupo)
 
@@ -102,7 +127,10 @@ Racine = une `Part` (souvent `Transparency: 1`, `Anchored`, `CanCollide: false`)
   "nom": "Arrivée du boss", "duree": 7, "bandes": true,
   "decor": [ { "nom": "Porte", "forme": "bloc", "position": [0, 6, -18], "taille": [10, 12, 2], "couleur": [60, 40, 30] } ],
   "personnages": [ { "nom": "Héros", "rig": "R15", "couleur": [76, 201, 127], "animation": "Animations/Marche.anim.json",
-                     "trajet": [ { "t": 0, "position": [0, 0, 12] }, { "t": 2.5, "position": [0, 0, 4] } ] } ],
+                     "trajet": [ { "t": 0, "position": [0, 0, 12] }, { "t": 2.5, "position": [0, 0, 4] } ] },
+                   { "nom": "Boss", "hauteur": 40, "couleur": [200, 40, 50], "position": [0, 0, -14], "rotation": 180 },
+                   { "nom": "Traîneau", "type": "traineau", "modele": "Modeles/Traineau.blend", "rotationModele": 180,
+                     "trajet": [ { "t": 0, "position": [120, 60, -40] }, { "t": 3, "position": [0, 0, -30] } ] } ],
   "effets": [ { "fichier": "src/shared/Effets/Impact.model.json", "position": [0, 2, -12], "t": 4 } ],
   "camera": [
     { "t": 0, "position": [10, 4, 22], "cible": [0, 3, 10], "fov": 60, "plan": "Le héros arrive" },
@@ -118,8 +146,15 @@ Racine = une `Part` (souvent `Transparency: 1`, `Anchored`, `CanCollide: false`)
 ```
 
 - Coordonnées en studs, Y en haut, le devant est -Z. `style` / `sens` = EasingStyle / EasingDirection de TweenService pour ARRIVER à la clé ; `coupe: true` = saut franc (nouveau plan). Ralentis et arrêts ralentissent la scène (personnages, effets), pas la caméra.
+- **Toujours la vraie échelle du jeu** (positions, tailles, secousses en studs du jeu). Ne réduis jamais toute la scène pour qu'un grand acteur ait la taille du mannequin : donne-lui `hauteur`. Le sol de l'aperçu est une Baseplate (cases de 4 studs) et une silhouette de joueur R15 apparaît à côté des acteurs très grands : l'échelle doit y être juste.
+- **Acteurs** (`personnages`) — `position` / `trajet` = le point au sol sous l'acteur ; il regarde où il va (sinon `rotation`, degrés autour de Y) :
+  - `type` : `personnage` (défaut : mannequin R6/R15 qui joue `animation`), `traineau`, `voiture`, `bateau`, `avion`, `animal`, `objet` (cube, pour tout le reste). Choisis la forme la plus proche : un traîneau n'est jamais un mannequin. Les véhicules (traineau, voiture, bateau, avion) penchent aussi dans les montées et descentes.
+  - `hauteur` (studs) : taille voulue (boss de 104 studs → `"hauteur": 104`) ; `echelle` multiplie la taille.
+  - `modele` : le vrai modèle du projet (`.blend`, `.glb`, `.gltf`, `.fbx`, `.obj` ; 1 unité Blender = 1 stud ; `scene` = scène du .blend) à la place de la forme, dès qu'il existe. Le `type` reste la forme affichée pendant le chargement. Si le modèle ne regarde pas dans le sens de la flèche de l'aperçu (souvent le cas d'un .blend) : `rotationModele` (degrés, souvent 180).
+  - Un acteur monté sur un autre (pilote sur son traîneau) : même `trajet` avec un décalage en Y.
 - Décor = formes simples : `bloc` (taille `[x, y, z]`, position = centre), `boule` (taille `[diamètre, …]`), `cylindre` toujours debout (taille `[diamètre, hauteur, diamètre]`) ; un sol d'arène se pose dessus (centre à y = demi-hauteur). Elles représentent la vraie map ; positions reprises de la map (studio_arbre / studio_code) quand elle existe.
-- `voir_cinematique` : images de la caméra du film + vue de dessus du trajet. Vérifie le cadrage (sujet lisible, pas de caméra dans un mur).
+- `voir_cinematique` : images de la caméra du film + vue de dessus du trajet + taille de chaque acteur. Vérifie le cadrage (sujet lisible, pas de caméra dans un mur) et l'échelle. L'aperçu sert à juger la lisibilité (cadrage, rythme, qui va où, échelle), pas le rendu final : textures et matériaux se regardent dans Studio.
+- L'utilisateur voit en plus des **repères** (bouton « Repères ») : noms des acteurs, flèche du regard, trajectoires en pointillés, hors-champ assombri autour du cadre 16:9. Des `nom` courts et clairs (« Mecha-Santa », pas une phrase).
 - Brancher : un module client TypeScript qui prend la caméra (`CameraType.Scriptable`), enchaîne des `TweenService:Create(camera, TweenInfo(durée, Enum.EasingStyle[style], Enum.EasingDirection[sens]), { CFrame: CFrame.lookAt(position, cible), FieldOfView: fov })`, coupe = `camera.CFrame = …` direct, puis rend la caméra (`CameraType.Custom`) et les contrôles à la fin. Mêmes clés que le fichier.
 
 ## 4. Mécaniques jouables (`.meca.json`)

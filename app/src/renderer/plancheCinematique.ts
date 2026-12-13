@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import type { DemandeRenduApercu, ResultatPlancheAnimation } from '../shared/api';
-import { SceneCinematique, cameraA, cielDegrade, fondu, lireCinematique, plans, tempsScene } from './cinematiqueRoblox';
+import { SceneCinematique, ambianceCine, cameraA, fondu, lireCinematique, plans, tempsScene } from './cinematiqueRoblox';
 import { eclairer } from './mannequin';
 
 const L = 400;
@@ -23,7 +23,8 @@ export async function rendrePlancheCinematique(d: DemandeRenduApercu): Promise<R
       return null;
     }
   });
-  const nbImages = Math.min(12, Math.max(2, Math.round(Number(d.options.images) || 8)));
+  if (c.personnages?.some((q) => q.modele)) await sc.chargerModeles(async (f, scene) => (await window.api.apercu3D({ chemin: f }, scene)).glb);
+  const nbImages =Math.min(12, Math.max(2, Math.round(Number(d.options.images) || 8)));
   const demandes = Array.isArray(d.options.temps)
     ? (d.options.temps as unknown[])
         .map(Number)
@@ -34,9 +35,10 @@ export async function rendrePlancheCinematique(d: DemandeRenduApercu): Promise<R
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.setSize(L, H, false);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   const scene = new THREE.Scene();
-  eclairer(scene, renderer);
-  scene.background = cielDegrade(c.ciel);
+  ambianceCine(scene, eclairer(scene, renderer), sc);
   scene.add(sc.groupe);
   sc.camera.aspect = L / H;
 
@@ -128,10 +130,10 @@ export async function rendrePlancheCinematique(d: DemandeRenduApercu): Promise<R
   ];
   if (c.ralentis?.length) l.push(`Ralentis : ${c.ralentis.map((r) => `${r.debut}–${r.fin} s ×${r.vitesse}`).join(', ')}.`);
   if (c.arrets?.length) l.push(`Arrêts sur image : ${c.arrets.map((a) => `${a.t} s (${a.duree} s)`).join(', ')}.`);
-  if (c.personnages?.length) l.push(`Personnages : ${c.personnages.map((q) => q.nom).join(', ')}.`);
+  if (c.personnages?.length) l.push(`Acteurs : ${sc.tailles().join(' ; ')}.`);
   if (c.effets?.length) l.push(`Effets : ${c.effets.map((e) => `${e.fichier} à ${e.t} s`).join(', ')}.`);
   for (const a of [...res.avertissements, ...sc.avertissements]) l.push(`⚠ ${a}`);
   for (const [g, ts] of genes) l.push(`⚠ De ${String(ts[0]).replace('.', ',')} à ${String(ts[ts.length - 1]).replace('.', ',')} s : ${g}.`);
-  l.push('Décor en formes simples (blocs, boules, cylindres) : la vraie map n’est pas dessinée.');
+  l.push('Décor en formes simples (blocs, boules, cylindres) : la vraie map n’est pas dessinée. Sol = Baseplate en cases de 4 studs.');
   return { texte: l.join('\n'), image: planche.toDataURL('image/jpeg', 0.86).split(',')[1] };
 }

@@ -479,6 +479,8 @@ export interface DemandeValidation {
   nom?: string;
   type?: TypeAssetProjet;
   message?: string;
+  /** Écran `.model.json` à jouer dans la carte du chat (asset qui ne se juge pas en image fixe : icône animée…). */
+  apercu?: string;
 }
 
 /**
@@ -490,6 +492,11 @@ export async function demanderValidation(
   o: DemandeValidation,
   ctx: { signal: AbortSignal; emettre: (ev: EvenementClaude) => void; qui?: string },
 ): Promise<string> {
+  let apercuDonne: string | undefined;
+  if (o.apercu?.trim()) {
+    apercuDonne = path.resolve(projet, o.apercu.trim());
+    if (!/\.model\.json$/i.test(apercuDonne) || !fs.existsSync(apercuDonne)) throw new Error(`« apercu » doit être un écran .model.json existant du projet : ${apercuDonne}`);
+  }
   let id: string;
   let n: number;
   if (o.fichier?.trim()) {
@@ -538,7 +545,9 @@ export async function demanderValidation(
   });
   const rev = a.revisions.find((y) => y.n === n)!;
   const image = rev.miniature ? b?.vignette(abs(projet, rev.miniature)) : undefined;
-  ctx.emettre({ t: 'validation', demande, asset: id, revision: n, nom: a.nom, type: a.type, message: rev.message, image });
+  // Aperçu jouable dans la carte : l'écran soumis (interface) ou l'écran donné par l'agent (« apercu »).
+  const ecran = apercuDonne ?? (a.type === 'interface' && (rev.original || rev.fichier) ? abs(projet, (rev.original ?? rev.fichier)!) : undefined);
+  ctx.emettre({ t: 'validation', demande, asset: id, revision: n, nom: a.nom, type: a.type, message: rev.message, image, ecran });
 
   return new Promise((resoudre) => {
     attentes.set(demande, { projet, id, n, resoudre, emettre: ctx.emettre });

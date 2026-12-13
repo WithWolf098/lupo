@@ -5,36 +5,47 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { api, messageErreur } from './api';
 import { t, tn } from './i18n';
 import { ICode, ILecture, IPause, IRestaurer } from './icones';
-import { SceneCinematique, cielDegrade, fondu, lireCinematique, plans, type Cinematique } from './cinematiqueRoblox';
+import { SceneCinematique, ambianceCine, fondu, lireCinematique, plans, type Cinematique } from './cinematiqueRoblox';
 import { cadrerCamera } from './effetRoblox';
 import { eclairer } from './mannequin';
 
 type Vue = 'film' | 'libre';
+/** Place laissée autour du cadre du film pour les barres du haut et du bas (px). */
+const MARGE = { haut: 52, bas: 60, cote: 14 };
 
 class VisionneuseCine {
   renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
-  private libre = new THREE.PerspectiveCamera(50, 1, 0.1, 3000);
+  private libre = new THREE.PerspectiveCamera(50, 1, 0.1, 6000);
+  /** Caméra du film élargie à toute la vue : le cadre 16:9 au milieu, ce qui est hors champ autour. */
+  private large = new THREE.PerspectiveCamera();
+  private soleil: THREE.DirectionalLight;
   private controls: OrbitControls;
   private observateur: ResizeObserver;
   private raf = 0;
   private dernier = 0;
   private aide?: THREE.CameraHelper;
+  private camAide = new THREE.PerspectiveCamera();
+  private longueurAide = 10;
   private trajet?: THREE.Line;
   sc?: SceneCinematique;
   vue: Vue = 'film';
   temps = 0;
   enLecture = true;
   vitesse = 1;
-  /** Rectangle 16:9 du film dans la vue (pour les bandes et le fondu dessinés en HTML). */
+  reperes = true;
+  /** Calque HTML des noms des acteurs (donné par React). */
+  etiquettes: HTMLElement | null = null;
+  /** Rectangle 16:9 du film dans la vue, depuis le haut (pour le cadre, les bandes et le fondu en HTML). */
   surImage: (t: number, cadre: { x: number; y: number; w: number; h: number }) => void = () => {};
 
   constructor(private conteneur: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-    this.renderer.setScissorTest(true);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     conteneur.appendChild(this.renderer.domElement);
-    eclairer(this.scene, this.renderer);
+    this.soleil = eclairer(this.scene, this.renderer);
     this.controls = new OrbitControls(this.libre, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.observateur = new ResizeObserver(() => this.redim());
@@ -68,33 +79,102 @@ class VisionneuseCine {
     const sc = this.sc!;
     const w = this.conteneur.clientWidth;
     const h = this.conteneur.clientHeight;
-    this.renderer.setViewport(0, 0, w, h);
-    this.renderer.setScissor(0, 0, w, h);
-    this.renderer.setClearColor(0x0d0b09, 1);
-    this.renderer.clear();
+    let vue: THREE.Camera;
     if (this.vue === 'film') {
-      const fw = Math.min(w, (h * 16) / 9);
+      // Le cadre 16:9 entre les barres ; la caméra du film est élargie (setViewOffset) pour montrer aussi le hors-champ.
+      const fw = Math.max(16, Math.min(w - MARGE.cote * 2, ((h - MARGE.haut - MARGE.bas) * 16) / 9));
       const fh = (fw * 9) / 16;
       const x = (w - fw) / 2;
-      const y = (h - fh) / 2;
-      this.renderer.setViewport(x, y, fw, fh);
-      this.renderer.setScissor(x, y, fw, fh);
+      const y = MARGE.haut + Math.max(0, (h - MARGE.haut - MARGE.bas - fh) / 2);
+      this.large.copy(sc.camera);
+      this.large.aspect = 16 / 9;
+      this.large.setViewOffset(fw, fh, -x, -y, w, h);
+      this.large.updateProjectionMatrix();
+      this.large.updateMatrixWorld();
       if (this.aide) this.aide.visible = false;
       if (this.trajet) this.trajet.visible = false;
-      this.renderer.render(this.scene, sc.camera);
+      this.renderer.render(this.scene, this.large);
+      vue = this.large;
       this.surImage(this.temps, { x, y, w: fw, h: fh });
     } else {
       this.controls.update();
       if (this.aide) {
+        // Pyramide de la caméra courte (la vraie va jusqu'à 6000 studs et barrerait toute la vue).
+        this.camAide.copy(sc.camera);
+        this.camAide.near = 0.1;
+        this.camAide.far = this.longueurAide;
+        this.camAide.updateProjectionMatrix();
+        this.camAide.updateMatrixWorld();
         this.aide.visible = true;
         this.aide.update();
       }
-      if (this.trajet) this.trajet.visible = true;
+      if (this.trajet) this.trajet.visible = this.reperes;
       sc.dessinerEffets(this.libre);
       this.renderer.render(this.scene, this.libre);
       sc.dessinerEffets(sc.camera);
+      vue = this.libre;
       this.surImage(this.temps, { x: 0, y: 0, w: 0, h: 0 });
     }
+    this.placerEtiquettes(vue, w, h);
+  }
+
+  /** Noms des acteurs au-dessus d'eux (calque HTML), seulement avec les repères. */
+  private placerEtiquettes(vue: THREE.Camera, w: number, h: number): void {
+    const el = this.etiquettes;
+    if (!el || !this.sc) return;
+    const ancres = this.reperes ? this.sc.ancres() : [];
+    const spans = el.children;
+    const poses: { x: number; y: number; l: number }[] = [];
+    for (let i = 0; i < spans.length; i++) {
+      const s = spans[i] as HTMLElement;
+      const a = ancres[i];
+      const p = a?.pos.clone().project(vue);
+      if (!a || !p || p.z > 1 || Math.abs(p.x) > 1.1 || Math.abs(p.y) > 1.1) {
+        s.style.display = 'none';
+        continue;
+      }
+      s.style.display = '';
+      const x = ((p.x + 1) / 2) * w;
+      let y = ((1 - p.y) / 2) * h;
+      const l = s.offsetWidth;
+      // Deux noms au même endroit (acteur sur un autre) : le second monte au-dessus du premier.
+      for (let essai = 0; essai < 6; essai++) {
+        const gene = poses.find((q) => Math.abs(q.x - x) < (q.l + l) / 2 + 4 && Math.abs(q.y - y) < 24);
+        if (!gene) break;
+        y = gene.y - 25;
+      }
+      poses.push({ x, y, l });
+      s.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
+    }
+  }
+
+  private remplirEtiquettes(): void {
+    const el = this.etiquettes;
+    if (!el || !this.sc) return;
+    el.replaceChildren(
+      ...this.sc.ancres().map((a) => {
+        const s = document.createElement('span');
+        s.className = a.petit ? 'cine-etiquette petite' : 'cine-etiquette';
+        s.title = a.nom;
+        const pastille = document.createElement('i');
+        pastille.style.background = a.couleur;
+        s.append(pastille, a.nom);
+        return s;
+      }),
+    );
+  }
+
+  setReperes(oui: boolean): void {
+    this.reperes = oui;
+    this.sc?.afficherReperes(oui);
+  }
+
+  /** Les vrais modèles ont remplacé des formes : noms et ombres à refaire. */
+  modelesCharges(): void {
+    if (!this.sc) return;
+    ambianceCine(this.scene, this.soleil, this.sc);
+    this.sc.afficherReperes(this.reperes);
+    this.remplirEtiquettes();
   }
 
   charger(sc: SceneCinematique, garderTemps: boolean): void {
@@ -111,11 +191,19 @@ class VisionneuseCine {
       this.trajet.geometry.dispose();
     }
     this.sc = sc;
-    this.scene.background = cielDegrade(sc.c.ciel);
+    ambianceCine(this.scene, this.soleil, sc);
     this.scene.add(sc.groupe);
-    this.aide = new THREE.CameraHelper(sc.camera);
-    this.trajet = new THREE.Line(new THREE.BufferGeometry().setFromPoints(sc.trajetCamera()), new THREE.LineBasicMaterial({ color: 0xeb9a45 }));
+    sc.afficherReperes(this.reperes);
+    this.longueurAide = Math.max(4, sc.boite(false).getSize(new THREE.Vector3()).length() * 0.12);
+    this.aide = new THREE.CameraHelper(this.camAide);
+    this.trajet = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(sc.trajetCamera()),
+      new THREE.LineDashedMaterial({ color: 0xeb9a45, dashSize: sc.tiret, gapSize: sc.tiret * 0.6, fog: false }),
+    );
+    this.trajet.computeLineDistances();
     this.scene.add(this.aide, this.trajet);
+    sc.poser(Math.min(this.temps, sc.c.duree));
+    this.remplirEtiquettes();
     if (!garderTemps) {
       this.temps = 0;
       this.controls.target.copy(cadrerCamera(this.libre, sc.boite(), new THREE.Vector3(0.6, 0.9, 1)));
@@ -148,10 +236,14 @@ export function ApercuCinematique({ chemin, projet, onTexte }: { chemin: string;
   const [vitesse, setVitesse] = useState(1);
   const [temps, setTemps] = useState(0);
   const [cadre, setCadre] = useState({ x: 0, y: 0, w: 0, h: 0 });
+  const [reperes, setReperes] = useState(() => localStorage.getItem('lupo.cine.reperes') !== '0');
+  const etiquettes = useRef<HTMLDivElement>(null);
   const charge = useRef(false);
 
   useEffect(() => {
     const v = new VisionneuseCine(conteneur.current!);
+    v.etiquettes = etiquettes.current;
+    v.setReperes(localStorage.getItem('lupo.cine.reperes') !== '0');
     let dernier = 0;
     v.surImage = (t, c) => {
       const now = performance.now();
@@ -196,6 +288,13 @@ export function ApercuCinematique({ chemin, projet, onTexte }: { chemin: string;
         setCine(res.cine);
         setAvert([...res.avertissements, ...sc.avertissements]);
         setErreur('');
+        // Vrais modèles (.blend : Blender les convertit, ça peut prendre quelques secondes) : la forme simple en attendant.
+        if (res.cine.personnages?.some((p) => p.modele)) {
+          await sc.chargerModeles(async (f, scene) => (await api.apercu3D({ chemin: f }, scene)).glb);
+          if (mien !== n || vis.current?.sc !== sc) return;
+          vis.current.modelesCharges();
+          setAvert([...res.avertissements, ...sc.avertissements]);
+        }
       } catch (e) {
         if (mien === n) setErreur(messageErreur(e));
       }
@@ -231,7 +330,7 @@ export function ApercuCinematique({ chemin, projet, onTexte }: { chemin: string;
     <div className="apercu3d apercu-anim apercu-cine">
       <div ref={conteneur} className="apercu-scene" />
       {vue === 'film' && cadre.w > 0 && (
-        <div className="cine-cadre" style={{ left: cadre.x, bottom: cadre.y, width: cadre.w, height: cadre.h }}>
+        <div className="cine-cadre" style={{ left: cadre.x, top: cadre.y, width: cadre.w, height: cadre.h }}>
           {cine?.bandes && (
             <>
               <span className="cine-bande haut" />
@@ -240,6 +339,12 @@ export function ApercuCinematique({ chemin, projet, onTexte }: { chemin: string;
           )}
           {voile.force > 0 && <span className="cine-voile" style={{ background: voile.couleur, opacity: voile.force }} />}
         </div>
+      )}
+      <div ref={etiquettes} className="cine-etiquettes" />
+      {vue === 'film' && cadre.w > 0 && planActuel && (
+        <span className="cine-plan" style={{ left: cadre.x + 8, top: cadre.y + 6 }} title={planActuel.nom}>
+          {lesPlans.indexOf(planActuel) + 1}/{lesPlans.length} · {planActuel.nom}
+        </span>
       )}
       <div className="apercu-haut">
         {cine && (
@@ -274,13 +379,25 @@ export function ApercuCinematique({ chemin, projet, onTexte }: { chemin: string;
             {t('Vue libre')}
           </button>
         </div>
-        {onTexte && (
-          <div className="apercu-outils">
+        <div className="apercu-outils">
+          <button
+            className={`bouton-icone texte-outil${reperes ? ' allume' : ''}`}
+            title={t('Noms des acteurs, direction du regard, trajectoires et taille d’un joueur')}
+            onClick={() => {
+              const x = !reperes;
+              setReperes(x);
+              localStorage.setItem('lupo.cine.reperes', x ? '1' : '0');
+              v?.setReperes(x);
+            }}
+          >
+            {t('Repères')}
+          </button>
+          {onTexte && (
             <button className="bouton-icone" title={t('Voir le fichier en texte')} onClick={onTexte}>
               <ICode width={16} height={16} />
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {erreur && (

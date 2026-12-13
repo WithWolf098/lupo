@@ -10,6 +10,7 @@ import { SEUIL_FROID, dureeCache, estimer, formatCout, formatTokens, formatToken
 import { useReservationStudio } from './reservationStudio';
 import { cleBrouillon, ecrireBrouillonAgent, lireBrouillon, type ImageBrouillon } from './brouillons';
 import { BoutonMicro } from './Dictee';
+import { ApercuEcran } from './ApercuEcran';
 import { ouvrirPalette } from './commandes';
 import { t, tn, langueActuelle } from './i18n';
 import { usePrefs } from './prefs';
@@ -416,7 +417,7 @@ function BandeauContexte({ agent, parCle }: { agent: Agent; parCle: boolean }) {
     },
     {
       nom: t('Vider'),
-      cout: montant(e.vider, T.vider),
+      cout: '',
       aide: [t('Claude repart de zéro, sans fiche. L’ancienne conversation reste dans l’historique.')],
       f: () => magasin.vider(agent.id),
     },
@@ -467,7 +468,7 @@ function BandeauContexte({ agent, parCle }: { agent: Agent; parCle: boolean }) {
         {choix.map((x) => (
           <button key={x.nom} className={`choix-contexte ${x.principal ? 'principal' : ''}`} title={x.aide.join('\n')} onClick={x.f}>
             <span className="choix-nom">{x.nom}</span>
-            <span className="choix-cout">{x.cout}</span>
+            {x.cout && <span className="choix-cout">{x.cout}</span>}
           </button>
         ))}
       </div>
@@ -1676,6 +1677,11 @@ function CarteValidation({ el, projet }: { el: Extract<Element, { k: 'validation
           </button>
         </div>
       </div>
+      {el.ecran && (
+        <div className="validation-ecran" title={t('Aperçu jouable : survole et clique pour voir les animations')}>
+          <ApercuEcran key={el.ecran} chemin={el.ecran} projet={projet} />
+        </div>
+      )}
       {el.statut ? (
         <div className="aide">{t('Réponse : {statut}', { statut: t(el.statut) })}</div>
       ) : envoi ? (

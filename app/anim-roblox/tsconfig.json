@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "allowSyntheticDefaultImports": true,
+    "downlevelIteration": true,
+    "module": "commonjs",
+    "moduleResolution": "Node",
+    "noLib": true,
+    "strict": true,
+    "target": "ESNext",
+    "moduleDetection": "force",
+    "forceConsistentCasingInFileNames": true,
+    "typeRoots": [
+      "node_modules/@rbxts"
+    ],
+    "rootDir": "src",
+    "outDir": "out",
+    "baseUrl": "src"
+  },
+  "include": [
+    "src"
+  ]
+}

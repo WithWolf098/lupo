@@ -191,6 +191,7 @@ export const EN_CHAT: Record<string, string> = {
   'Voir dans l’onglet Assets': 'See in the Assets tab',
   'Révision {n} · rien ne part sur Roblox avant « Accepter »': 'Revision {n} · nothing goes to Roblox before “Accept”',
   'Voir dans Assets →': 'See in Assets →',
+  'Aperçu jouable : survole et clique pour voir les animations': 'Playable preview: hover and click to see the animations',
   'Ce qu’il faut changer…': 'What needs to change…',
   Envoyer: 'Send',
   Refaire: 'Redo',

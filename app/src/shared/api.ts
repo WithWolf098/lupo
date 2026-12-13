@@ -1407,7 +1407,7 @@ export interface ResultatPlancheAnimation {
 
 /** Outils voir_ecran / voir_effet / voir_cinematique : ce que l'interface doit dessiner pour l'agent. */
 export interface DemandeRenduApercu {
-  genre: 'ecran' | 'effet' | 'cinematique';
+  genre: 'ecran' | 'effet' | 'cinematique' | 'animation_ui';
   projet: string;
   fichier: string;
   texte: string;
@@ -1626,7 +1626,7 @@ export type EvenementClaude =
   /** Outil choisir_da : direction artistique du jeu (forme + thème), avant la 1re création visuelle. */
   | { t: 'da'; demande: string; pour: string; da: DaJeu; proposition?: PropositionDa; styles: OptionStyle3D[] }
   /** Demande de validation d'un asset (outil demander_validation) : réponse dans le chat ou l'onglet Assets. */
-  | { t: 'validation'; demande: string; asset: string; revision: number; nom: string; type: TypeAssetProjet; message?: string; image?: string }
+  | { t: 'validation'; demande: string; asset: string; revision: number; nom: string; type: TypeAssetProjet; message?: string; image?: string; ecran?: string }
   | { t: 'validationRepondue'; demande: string; statut: string }
   | { t: 'demandeFermee'; demande: string }
   | { t: 'fin'; sessionId: string; coutUsd: number; dureeMs: number; erreur?: string; arrete?: boolean; suite?: boolean } // suite : un message envoyé pendant le tour lance un autre tour

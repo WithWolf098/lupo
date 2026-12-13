@@ -103,6 +103,8 @@ export const EN_APERCUS3D: Record<string, string> = {
   Film: 'Film',
   "Vue libre autour de l'action : caméra du film et son trajet": 'Free view around the action: the film’s camera and its path',
   'Vue libre': 'Free view',
+  Repères: 'Guides',
+  'Noms des acteurs, direction du regard, trajectoires et taille d’un joueur': 'Actor names, facing direction, paths and the size of a player',
   'Voir le fichier en texte': 'View the file as text',
   'La nouvelle version a une erreur ({erreur}). La dernière version lisible reste affichée.':
     'The new version has an error ({erreur}). The last readable version is still shown.',
