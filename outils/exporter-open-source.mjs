@@ -11,7 +11,7 @@ const message = process.argv[2] || 'Mise à jour du code'
 const git = (cwd, ...args) =>
   execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 1 << 28 }).trim()
 
-const exclus = [/^Logiciel_Memory\//, /^CLAUDE\.md$/, /^README\.md$/, /^\.gitignore$/, /^LICENSE$/]
+const exclus = [/^Logiciel_Memory\//, /(^|\/)\.wrangler\//, /^CLAUDE\.md$/, /^README\.md$/, /^\.gitignore$/, /^LICENSE$/]
 const fichiers = git(racine, 'ls-files', '-co', '--exclude-standard', '-z')
   .split('\0')
   .filter((f) => f && !exclus.some((re) => re.test(f)))
