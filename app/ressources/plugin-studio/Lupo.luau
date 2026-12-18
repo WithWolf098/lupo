@@ -1,5 +1,7 @@
 --!strict
--- Plugin Lupo : relie Roblox Studio au logiciel Lupo, sur ce PC uniquement (127.0.0.1).
+-- Plugin Lupo : relie Roblox Studio au logiciel Lupo, sur ce PC uniquement (localhost).
+-- Pas « 127.0.0.1 » : depuis décembre 2026, Studio refuse les adresses IP écrites en chiffres
+-- (« Request to private/reserved IP addresses is not allowed »), mais accepte « localhost ».
 -- Installé et mis à jour automatiquement par Lupo à chaque lancement : ne pas le modifier ici,
 -- il serait remplacé. La source est dans app/ressources/plugin-studio/Lupo.luau.
 --
@@ -12,8 +14,8 @@ local RunService = game:GetService("RunService")
 local LogService = game:GetService("LogService")
 
 local VERSION = "{{VERSION}}"
-local ADRESSE = "http://127.0.0.1:{{PORT}}/lupo/attendre"
-local ADRESSE_RESULTAT = "http://127.0.0.1:{{PORT}}/lupo/resultat"
+local ADRESSE = "http://localhost:{{PORT}}/lupo/attendre"
+local ADRESSE_RESULTAT = "http://localhost:{{PORT}}/lupo/resultat"
 
 ---------------------------------------------------------------------------
 -- Sécurité : jeton secret propre à ce PC (écrit par Lupo dans ce fichier à l'installation).
@@ -89,11 +91,13 @@ end
 local NONCE = HttpService:GenerateGUID(false)
 local PREUVE_LUPO = hmac(JETON, "L|" .. NONCE)
 local preuvePlugin = ""
+local refusStudio = "" -- dernier refus de Studio (problème "refus"), affiché dans le panneau
 
 --[[
 	Demande à Lupo, avec les preuves. Renvoie (réponse décodée ou nil, problème) :
 	problème = nil (tout va bien), "absent" (personne sur le port), "inconnu" (quelqu'un répond
-	sans la preuve de Lupo : rien n'est exécuté), "erreur" (Lupo a répondu une erreur).
+	sans la preuve de Lupo : rien n'est exécuté), "erreur" (Lupo a répondu une erreur),
+	"refus" (Studio a refusé d'envoyer la requête : message dans `refusStudio`).
 ]]
 local function appeler(adresse: string, texteCorps: string): (any, string?)
 	for _ = 1, 2 do
@@ -111,7 +115,14 @@ local function appeler(adresse: string, texteCorps: string): (any, string?)
 			})
 		end)
 		if not ok then
-			return nil, "absent"
+			-- « HttpError: ConnectFail… » = Lupo fermé. Autre message = Studio refuse la requête
+			-- (permission, réglage de Roblox) : on l'affiche au lieu de dire « Lupo n'est pas ouvert ».
+			local message = tostring(reponse)
+			if string.find(message, "HttpError", 1, true) then
+				return nil, "absent"
+			end
+			refusStudio = message
+			return nil, "refus"
 		end
 		local preuve = nil
 		for nom, valeur in reponse.Headers do
@@ -2228,7 +2239,7 @@ end
 local ScriptEditorService = game:GetService("ScriptEditorService")
 local CollectionService = game:GetService("CollectionService")
 
-local ADRESSE_MODELE = "http://127.0.0.1:{{PORT}}/lupo/modele"
+local ADRESSE_MODELE = "http://localhost:{{PORT}}/lupo/modele"
 
 type Stats = { crees: number, modifies: number, supprimes: number, erreurs: { string }, avertissements: { string } }
 
@@ -2851,7 +2862,7 @@ end
 local function chargerModele(h: string): ({ Instance }?, string?)
 	local donnees, probleme = appeler(ADRESSE_MODELE, HttpService:JSONEncode({ h = h }))
 	if probleme or not donnees then
-		local detail = if donnees and donnees.erreur then donnees.erreur else probleme
+		local detail = if donnees and donnees.erreur then donnees.erreur elseif probleme == "refus" then refusStudio else probleme
 		return nil, "modèle pas reçu de Lupo (" .. tostring(detail) .. ")"
 	end
 	local okD, instances = pcall(function()
@@ -6481,6 +6492,10 @@ task.spawn(function()
 			-- Quelqu'un répond sur le port de Lupo sans connaître le jeton : on n'exécute rien.
 			connecte = false
 			afficher("Un programme inconnu répond à la place de Lupo :\naucun ordre n'est exécuté.\n(Lupo vient d'être réinstallé ? Redémarre Studio.)", ORANGE)
+			task.wait(3)
+		elseif probleme == "refus" then
+			connecte = false
+			afficher("Studio bloque la connexion à Lupo :\n" .. string.sub(refusStudio, 1, 120), ORANGE)
 			task.wait(3)
 		else
 			connecte = false

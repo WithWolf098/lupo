@@ -185,7 +185,10 @@ export function texteExemple(type: TypeInspiration, objet: string, r: ReponseExe
   if (ex.note) l.push(`Ce qui lui plaît dans cet exemple : ${ex.note}`);
   if (ex.tags.length) l.push(`Étiquettes : ${ex.tags.join(', ')}.`);
   if (ex.fichiers.length) l.push(`Vrais fichiers (de son jeu « ${ex.monJeu} ») :\n${ex.fichiers.map((f) => `- ${f}`).join('\n')}`);
-  const base = ex.fichiers.length
+  if (ex.document) l.push(`Document de l'onglet Images (calques modifiables, de son jeu « ${ex.monJeu} ») : id « ${ex.document.id} ».`);
+  const base = ex.document
+    ? `Pars de ce document : ${OUTIL_RETOUCHE} avec document="${ex.document.id}" et copier=true (calques gardés, il devient un NOUVEAU document ; l'original n'est pas touché), puis change seulement ce qu'il faut au lieu de tout redessiner.`
+    : ex.fichiers.length
     ? `Pars des vrais fichiers : copie-les dans ce projet (${interface_ ? 'l’écran .model.json au même genre d’endroit, ids d’images Roblox gardés' : 'le modèle dans Modeles/'}) au lieu de tout refaire.`
     : `Refais-le avec tes outils habituels (${outils}) : l'image de l'exemple sert de modèle, elle ne va jamais dans le jeu.`;
   const details = r.details?.trim();
@@ -282,6 +285,8 @@ export interface OptionsSession {
   /** Inspirations : exemples à proposer avant de créer une interface ou un modèle 3D (outil chercher_exemples). */
   exemples: {
     lister: (type: TypeInspiration, texte?: string) => { genre: GenreJeu | null; duGenre: ExempleAgent[]; autres: ExempleAgent[] };
+    /** Document de l'onglet Images d'un autre jeu → copié dans ce projet (nouvel id). */
+    importerDoc: (ex: ExempleAgent) => ExempleAgent;
     genre: () => GenreJeu | null;
     definirGenre: (genre: string) => GenreJeu;
     /** Style 3D du projet (null = pas encore choisi), vignettes de la carte, choix appliqué → texte pour l'agent. */
@@ -415,7 +420,7 @@ export class SessionClaude {
 
     const exemples = tool(
       'chercher_exemples',
-      "OBLIGATOIRE avant de créer une interface (menu, boutique, HUD, fenêtre, icônes d'interface : type « interface ») ou un modèle 3D (Blender, Meshy : type « modele3d »). Regarde les Inspirations de l'utilisateur (ses captures d'autres jeux et ce qu'il a déjà fait dans ses jeux, rangés par genre) et lui montre une carte : exemples du genre de ce jeu d'abord, autres genres à côté. Il choisit un exemple et s'il faut le copier, le modifier ou en réutiliser la base pour autre chose (boutique → menu de pets…), ou « aucun, crée de zéro ». ATTEND sa réponse. Sans exemple de ce type, la réponse est immédiate (crée de zéro). Pour seulement retoucher un fichier qui existe déjà dans le projet, passe « fichier_existant » (pas de carte). Les outils de création refusent tant que ce n'est pas fait dans la conversation.",
+      "OBLIGATOIRE avant de créer une interface (menu, boutique, HUD, fenêtre, icônes d'interface : type « interface ») ou un modèle 3D (Blender, Meshy : type « modele3d »). Regarde les Inspirations de l'utilisateur (ses captures d'autres jeux et ce qu'il a déjà fait dans ses jeux : écrans, images des Assets, documents de l'onglet Images ; rangés par genre) et lui montre une carte : exemples du genre de ce jeu d'abord, autres genres à côté. Il choisit un exemple et s'il faut le copier, le modifier ou en réutiliser la base pour autre chose (boutique → menu de pets…), ou « aucun, crée de zéro ». ATTEND sa réponse. Sans exemple de ce type, la réponse est immédiate (crée de zéro). Pour seulement retoucher un fichier qui existe déjà dans le projet, passe « fichier_existant » (pas de carte). Les outils de création refusent tant que ce n'est pas fait dans la conversation.",
       {
         type: z.enum(['interface', 'modele3d']),
         objet: z.string().describe('Ce que tu vas créer, en quelques mots (ex. « menu des pets », « dragon de glace »)'),
@@ -449,7 +454,16 @@ export class SessionClaude {
         if (!r) return texte("L'utilisateur n'a pas répondu (annulé). Ne crée rien : attends sa prochaine demande.");
         this.exemplesVus.add(a.type);
         const s = a.type === 'modele3d' ? this.o.exemples.choisirStyle(r.style, r.mode !== 'aucun' && !!r.exemple) : '';
-        return texte(texteExemple(a.type, a.objet, r, [...duGenre, ...autres]) + (s ? `\n${s}` : ''));
+        // Document de l'onglet Images d'un autre jeu : copié dans ce projet pour que retoucher_image le reprenne.
+        let liste = [...duGenre, ...autres];
+        if (r.mode !== 'aucun' && r.exemple) {
+          try {
+            liste = liste.map((x) => (x.id === r.exemple && x.document ? this.o.exemples.importerDoc(x) : x));
+          } catch (e) {
+            return texte(`Impossible de reprendre ce document de l'onglet Images : ${(e as Error).message}. Refais-le en regardant son image.`, true);
+          }
+        }
+        return texte(texteExemple(a.type, a.objet, r, liste) + (s ? `\n${s}` : ''));
       },
     );
 

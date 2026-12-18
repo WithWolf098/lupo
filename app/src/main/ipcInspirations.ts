@@ -1,8 +1,9 @@
 // Routes IPC des Inspirations (exemples d'interfaces et de modèles 3D par genre de jeu).
 import { app, dialog, ipcMain, shell } from 'electron';
+import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { AssetProjet, CreationMonJeu, GenreJeu, Inspiration, OptionExemple, RevisionAsset, TypeInspiration } from '../shared/api';
+import type { AssetProjet, CreationMonJeu, GenreJeu, InfoDocImage, Inspiration, OptionExemple, RevisionAsset, TypeInspiration } from '../shared/api';
 import { sansAccents } from '../shared/texte';
 import { Inspirations, definirGenreProjet, genreDuProjet } from './inspirations';
 import { listerAssetsProjet } from './assets';
@@ -13,7 +14,8 @@ import { ressource } from './chemins';
 
 let surveillant: fs.FSWatcher | undefined;
 
-const TYPES_MES_JEUX: Partial<Record<AssetProjet['type'], TypeInspiration>> = { interface: 'interface', modele: 'modele3d' };
+// Les images des Assets (icônes de Game Pass, boutons…) comptent comme des interfaces.
+const TYPES_MES_JEUX: Partial<Record<AssetProjet['type'], TypeInspiration>> = { interface: 'interface', image: 'interface', modele: 'modele3d' };
 
 /** Révision à reprendre : la validée en service, sinon la dernière qui a un fichier. */
 function revisionDe(a: AssetProjet): RevisionAsset | undefined {
@@ -75,6 +77,70 @@ export interface ExempleAgent extends OptionExemple {
   imageChemin?: string;
   fichiers: string[];
   tags: string[];
+  /** Document à calques de l'onglet Images (id + projet où il est rangé). */
+  document?: { id: string; projet: string };
+}
+
+const dossierDocsImages = (projet: string) => path.join(projet, '.logiciel', 'images');
+
+/** Vignette d'un document de l'onglet Images écrite en fichier, pour que l'agent puisse la regarder (Read). */
+function vignetteEnFichier(dataUrl: string | undefined, cle: string): string | undefined {
+  const m = dataUrl ? /^data:image\/(png|jpeg|webp);base64,(.+)$/.exec(dataUrl) : null;
+  if (!m) return;
+  const d = path.join(app.getPath('temp'), 'lupo-exemples');
+  const f = path.join(d, `${cle.replace(/[^a-z0-9-]/gi, '_')}.${m[1] === 'jpeg' ? 'jpg' : m[1]}`);
+  if (!fs.existsSync(f)) {
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(f, Buffer.from(m[2], 'base64'));
+  }
+  return f;
+}
+
+/** Documents de l'onglet Images de tous les projets connus (exemples d'interface : icônes, boutons, cadres…). */
+function docsImagesMesJeux(mots: string[]): ExempleAgent[] {
+  const liste: ExempleAgent[] = [];
+  for (const p of etat.registre.lire()) {
+    const d = dossierDocsImages(p.chemin);
+    if (!fs.existsSync(d)) continue;
+    const genre = genreDuProjet(p.chemin);
+    for (const f of fs.readdirSync(d)) {
+      if (!f.endsWith('.info.json')) continue;
+      let info: InfoDocImage;
+      try {
+        info = JSON.parse(fs.readFileSync(path.join(d, f), 'utf8')) as InfoDocImage;
+      } catch {
+        continue;
+      }
+      if (!info.id || !fs.existsSync(path.join(d, `${info.id}.json`))) continue;
+      if (mots.length && !mots.every((m) => sansAccents(`${info.nom} ${p.nom}`).toLowerCase().includes(m))) continue;
+      liste.push({
+        id: `img:${liste.length}`,
+        nom: info.nom,
+        genre,
+        image: info.miniature,
+        imageChemin: vignetteEnFichier(info.miniature, `${info.id}-${info.maj}`),
+        monJeu: p.nom,
+        tags: [],
+        fichiers: [],
+        document: { id: info.id, projet: p.chemin },
+      });
+    }
+  }
+  return liste;
+}
+
+/** Document d'un autre jeu choisi comme exemple : copié dans ce projet (nouvel id) pour que retoucher_image le reprenne. */
+export function importerDocExemple(projet: string, ex: ExempleAgent): ExempleAgent {
+  if (!ex.document || memeChemin(ex.document.projet, projet)) return ex;
+  const src = dossierDocsImages(ex.document.projet);
+  const dest = dossierDocsImages(projet);
+  const id = randomUUID().slice(0, 8);
+  fs.mkdirSync(dest, { recursive: true });
+  fs.copyFileSync(path.join(src, `${ex.document.id}.json`), path.join(dest, `${id}.json`));
+  const info = JSON.parse(fs.readFileSync(path.join(src, `${ex.document.id}.info.json`), 'utf8')) as InfoDocImage;
+  const { bibli: _b, robloxId: _r, ...reste } = info;
+  fs.writeFileSync(path.join(dest, `${id}.info.json`), JSON.stringify({ ...reste, id, maj: new Date().toISOString() }, null, 2), 'utf8');
+  return { ...ex, document: { id, projet } };
 }
 
 /**
@@ -114,10 +180,14 @@ export function exemplesPourAgent(projet: string, type: TypeInspiration, texte?:
       tags: [],
       fichiers: c.fichiers,
     }));
+  // Onglet Images : ceux de ce jeu d'abord (même style), puis ceux des autres jeux rangés par genre.
+  const docs = type === 'interface' ? docsImagesMesJeux(mots) : [];
+  const duJeu = docs.filter((x) => x.document && memeChemin(x.document.projet, projet));
+  const ailleurs = docs.filter((x) => !duJeu.includes(x));
   return {
     genre,
-    duGenre: [...r.duGenre.map(depuisInspi), ...jeux.filter((j) => genre && j.genre === genre)],
-    autres: [...r.autres.map(depuisInspi), ...jeux.filter((j) => !genre || j.genre !== genre)],
+    duGenre: [...duJeu, ...r.duGenre.map(depuisInspi), ...jeux.filter((j) => genre && j.genre === genre), ...ailleurs.filter((d) => genre && d.genre === genre)],
+    autres: [...r.autres.map(depuisInspi), ...jeux.filter((j) => !genre || j.genre !== genre), ...ailleurs.filter((d) => !genre || d.genre !== genre)],
   };
 }
 

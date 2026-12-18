@@ -415,6 +415,8 @@ export function demarrerServeurStudio(cb: (e: EtatStudio) => void): void {
     journaliser('main', 'studio', erreurServeur);
     prevenir();
   });
+  // Le plugin appelle « localhost » (Studio refuse « 127.0.0.1 » écrit en chiffres) : Studio essaie
+  // ::1 puis 127.0.0.1, on reste sur 127.0.0.1 (testé : ça se connecte).
   serveur.listen(PORT_LUPO, '127.0.0.1');
 
   // Studio fermé (ou plugin arrêté) : plus de demande ouverte depuis un moment.

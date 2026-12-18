@@ -27,7 +27,7 @@ import { binaireClaude, envClaude } from './compteClaude';
 import { estEcranFichier, montrerModele, rendreApercu, voirAnimation } from './apercusAgents';
 import { ecrireDansService, envoyerImageEcran, imageVersEcran, retoucherImage } from './images';
 import { animerUi } from './animationsUi';
-import { exemplesPourAgent } from './ipcInspirations';
+import { exemplesPourAgent, importerDocExemple } from './ipcInspirations';
 import { definirGenreProjet, genreDuProjet } from './inspirations';
 import { appliquerChoixStyle, optionsStyles, preparerMateriauStuds, styleDuProjet } from './styles3d';
 import { daDuProjet, modifierDa } from './da';
@@ -76,6 +76,7 @@ export function brancherIpcClaude(): void {
           },
           exemples: {
             lister: (type, texte) => exemplesPourAgent(projet, type, texte),
+            importerDoc: (ex) => importerDocExemple(projet, ex),
             genre: () => genreDuProjet(projet),
             definirGenre: (g) => definirGenreProjet(projet, g),
             style: () => styleDuProjet(projet),
