@@ -16,6 +16,7 @@ export function texteAlerteStats(a: { nom: string; baisses: BaisseStat[] }): { t
 export function texteAlerteErreurs(a: { nom: string; erreurs: ErreurJoueurs[] }): { titre: string; texte: string } {
   const n = a.erreurs.length;
   const message = (a.erreurs[0]?.message.split('\n')[0] ?? '').slice(0, 110);
+  if (n === 1 && a.erreurs[0].revenue) return { titre: t('{nom} : une erreur corrigée est revenue', { nom: a.nom }), texte: message };
   return {
     titre: n > 1 ? t('{nom} : {n} nouvelles erreurs chez les joueurs', { nom: a.nom, n }) : t('{nom} : nouvelle erreur chez les joueurs', { nom: a.nom }),
     texte: message,

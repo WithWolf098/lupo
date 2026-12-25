@@ -191,10 +191,20 @@ export const EN_STATS: Record<string, string> = {
   Client: 'Client',
   'depuis la v{n}': 'since v{n}',
   'vue la 1re fois {quand}': 'first seen {quand}',
-  'Une erreur arrive chez les vrais joueurs de mon jeu publié (Error Report de Roblox) : {n} fois en {j} jours{ou}.\n\nMessage :\n{message}\n\nTrace :\n{trace}\n\nTrouve la cause dans le code du projet et corrige-la sans casser le reste. Vérifie avec un playtest dans Studio si tu peux. À la fin, dis-moi en une phrase ce qui plantait, puis rappelle-moi de republier le jeu et de cliquer « Redémarrer les serveurs ».':
-    'An error is happening for real players of my published game (Roblox Error Report): {n} times in {j} days{ou}.\n\nMessage:\n{message}\n\nStack trace:\n{trace}\n\nFind the cause in the project code and fix it without breaking anything else. Check with a playtest in Studio if you can. At the end, tell me in one sentence what was crashing, then remind me to republish the game and click “Restart servers”.',
+  'Une erreur arrive chez les vrais joueurs de mon jeu publié (Error Report de Roblox) : {n} fois en {j} jours{ou}.\n\nMessage :\n{message}\n\nTrace :\n{trace}\n\nTrouve la cause dans le code du projet et corrige-la sans casser le reste. Vérifie avec un playtest dans Studio si tu peux. Si c’est corrigé, ou si ce n’est rien de grave, retire-la de la liste avec erreurs_joueurs (id {id}) ; sinon laisse-la et dis-moi ce qui bloque. À la fin, dis-moi en une phrase ce qui plantait, puis, si tu as changé le code, rappelle-moi de republier le jeu et de cliquer « Redémarrer les serveurs ».':
+    'An error is happening for real players of my published game (Roblox Error Report): {n} times in {j} days{ou}.\n\nMessage:\n{message}\n\nStack trace:\n{trace}\n\nFind the cause in the project code and fix it without breaking anything else. Check with a playtest in Studio if you can. If it is fixed, or if it is harmless, remove it from the list with erreurs_joueurs (id {id}); otherwise leave it and tell me what is blocking. At the end, tell me in one sentence what was crashing, then, if you changed the code, remind me to republish the game and click “Restart servers”.',
   '(pas de trace)': '(no stack trace)',
   Nouvelle: 'New',
+  Revenue: 'Came back',
+  'Corrigée, mais encore vue chez les joueurs : correction incomplète, ou jeu pas republié': 'Fixed, but still happening for players: incomplete fix, or game not republished',
+  'Corrigée': 'Fixed',
+  'Sans gravité': 'Harmless',
+  'Retirée par toi': 'Removed by you',
+  'Remettre dans la liste': 'Put back in the list',
+  'Plus aucune erreur à traiter.': 'No errors left to handle.',
+  'Erreurs retirées ({n})': 'Removed errors ({n})',
+  'Cacher les erreurs retirées': 'Hide removed errors',
+  '{nom} : une erreur corrigée est revenue': '{nom}: a fixed error came back',
   'Un nouvel agent cherche la cause et corrige le code': 'A new agent finds the cause and fixes the code',
   'Ta clé Roblox ne peut pas lire les erreurs : ajoute « universe.analytics » (lecture) pour ce jeu, puis Actualiser.':
     'Your Roblox key can’t read errors: add “universe.analytics” (read) for this game, then Refresh.',

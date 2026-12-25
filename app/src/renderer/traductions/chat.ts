@@ -275,6 +275,7 @@ export const EN_CHAT: Record<string, string> = {
   'Copie de la conversation coupée après ce message : Claude oublie tout ce qui suit. L’original reste dans l’historique.':
     'Copy of the conversation cut after this message: Claude forgets everything after it. The original stays in the history.',
   'Repartir d’ici': 'Restart from here',
+  'Copier le message': 'Copy message',
   'Haiku écrit la fiche de passation…': 'Haiku is writing the handoff note…',
   // ---- Choix automatique (routage) ----
   'Lupo choisit : réponse rapide ou agent complet…': 'Lupo is choosing: quick answer or full agent…',

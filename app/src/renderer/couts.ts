@@ -15,15 +15,15 @@ const PRIX: [RegExp, Prix][] = [
   [/fable-5-2|mythos-5-2/, { entree: 8, sortie: 40, lecture: 0.025 }],
   [/fable-5-1|mythos-5-1/, { entree: 10, sortie: 50, lecture: 0.025 }],
   [/fable|mythos/, { entree: 10, sortie: 50, lecture: 0.1 }],
-  [/opus-5-5/, { entree: 4, sortie: 20, lecture: 0.05 }],
+  [/opus-5-[56]/, { entree: 4, sortie: 20, lecture: 0.05 }],
   [/opus/, { entree: 5, sortie: 25, lecture: 0.1 }],
-  [/sonnet-5-5/, { entree: 2, sortie: 10, lecture: 0.05 }],
+  [/sonnet-5-[56]/, { entree: 2, sortie: 10, lecture: 0.05 }],
   [/sonnet-5/, { entree: 2, sortie: 10, lecture: 0.1 }],
   [/sonnet/, { entree: 3, sortie: 15, lecture: 0.1 }],
   [/haiku-5-5/, { entree: 0.1, sortie: 0.5, lecture: 0.1 }],
   [/haiku/, { entree: 1, sortie: 5, lecture: 0.1 }],
 ];
-const PRIX_DEFAUT = PRIX[3][1]; // Opus 5.5 (modèle par défaut de Claude Code)
+const PRIX_DEFAUT = PRIX[3][1]; // Opus 5.6 / 5.5 (modèle par défaut de Claude Code)
 
 export function prixDe(modele: string): Prix {
   const m = modele.toLowerCase();

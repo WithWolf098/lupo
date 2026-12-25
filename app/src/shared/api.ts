@@ -2423,7 +2423,9 @@ export interface Api {
   etatErreurs(projet: string): Promise<EtatErreurs>;
   /** Relève chez Roblox si les erreurs ont plus de 30 min (ou `forcer`), puis renvoie l'état. */
   releverErreurs(projet: string, forcer?: boolean): Promise<EtatErreurs>;
-  /** Un relevé commence ou finit (aussi ceux faits en fond). */
+  /** Retire une erreur de la liste (`retirer` = true) ou l'y remet. */
+  retirerErreur(projet: string, id: string, retirer: boolean): Promise<EtatErreurs>;
+  /** Un relevé commence ou finit (aussi ceux faits en fond), ou une erreur est retirée / remise. */
   surChangementErreurs(cb: (projet: string) => void): () => void;
   /** Erreurs nouvelles chez les joueurs (pas encore vues par Lupo). */
   surAlertesErreurs(cb: (a: { projet: string; nom: string; erreurs: ErreurJoueurs[] }) => void): () => void;

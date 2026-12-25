@@ -85,7 +85,7 @@ export async function routerMessage(o: {
     }
     const prefs = prefsDe(lireReglagesFichier());
     const parHaiku = prefs.voieLegere === 'haiku';
-    const modele = parHaiku ? 'Haiku 5.5' : 'Sonnet 5.5';
+    const modele = parHaiku ? 'Haiku 5.5' : 'Sonnet 5.6';
     let texte = '';
     try {
       const r = await (parHaiku ? demanderHaiku : demanderSonnet)({

@@ -152,6 +152,23 @@ export interface ErreurJoueurs {
   premiereVersion?: number;
   /** Vue pour la première fois par Lupo à ce relevé (pas au tout premier relevé du jeu). */
   nouvelle?: boolean;
+  /** Corrigée puis retirée, mais encore vue après la publication : elle est revenue dans la liste. */
+  revenue?: boolean;
+}
+
+/** Pourquoi une erreur a quitté la liste : corrigée dans le code, sans gravité, ou retirée par l'utilisateur. */
+export type RaisonRetrait = 'corrigee' | 'rien' | 'main';
+
+/** Erreur retirée de la liste (`<projet>/.logiciel/erreurs-retirees.json`, par id). */
+export interface RetraitErreur {
+  date: string;
+  raison: RaisonRetrait;
+  /** Explication de l'agent (une phrase). */
+  note?: string;
+  /** Première publication après la correction (ISO). */
+  publieeLe?: string;
+  /** Encore vue chez les joueurs après la correction : de retour dans la liste depuis cette date. */
+  revenueLe?: string;
 }
 
 /** Erreurs gardées dans `<projet>/.logiciel/erreurs.json`. */
@@ -168,7 +185,10 @@ export interface ErreursJeu {
 /** Réponse du bloc « Erreurs des joueurs ». */
 export interface EtatErreurs {
   manque: null | 'jeu' | 'cle' | 'permission';
+  /** Sans les erreurs retirées. */
   erreurs: ErreursJeu | null;
+  /** Erreurs retirées encore présentes dans le relevé de Roblox. */
+  retirees: (ErreurJoueurs & { retrait: RetraitErreur })[];
   enCours?: boolean;
   erreur?: string;
 }

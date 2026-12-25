@@ -3,7 +3,7 @@
 // 2) `universe-performance-raqi` log-details = message, trace, client / serveur, plateforme, première version.
 // Cache dans `<projet>/.logiciel/erreurs.json`. Sans Electron : testable avec Node (la clé est passée en paramètre).
 import * as path from 'node:path';
-import type { ErreurJoueurs, ErreursJeu } from '../shared/stats';
+import type { ErreurJoueurs, ErreursJeu, RetraitErreur } from '../shared/stats';
 import { JOUR_MS, jourDe } from '../shared/stats';
 import { ecrireJson, lireJson } from './fichiersJson';
 import { ErreurStats, MESSAGE_PERMISSION, requeteMetrique } from './statsJeu';
@@ -24,6 +24,74 @@ export function lireErreursCache(projet: string): ErreursJeu | null {
 
 export function ecrireErreursCache(projet: string, e: ErreursJeu): void {
   ecrireJson(fichier(projet), e);
+}
+
+// Erreurs retirées de la liste : fichier à part, pour qu'un relevé en cours n'écrase pas un retrait.
+type Retraits = Record<string, RetraitErreur>;
+const fichierRetraits = (projet: string) => path.join(projet, '.logiciel', 'erreurs-retirees.json');
+
+export function lireRetraits(projet: string): Retraits {
+  return lireJson<Retraits>(fichierRetraits(projet), {});
+}
+
+/** Retire des erreurs de la liste (`retrait` = null : les y remet). */
+export function noterRetraits(projet: string, ids: string[], retrait: RetraitErreur | null): void {
+  const r = lireRetraits(projet);
+  for (const id of ids) {
+    if (retrait) r[id] = retrait;
+    else delete r[id];
+  }
+  ecrireJson(fichierRetraits(projet), r);
+}
+
+/** Le jeu vient d'être publié : les corrections en attente sont en ligne. */
+export function noterPublication(projet: string): void {
+  const r = lireRetraits(projet);
+  const attente = Object.values(r).filter((x) => x.raison === 'corrigee' && !x.publieeLe && !x.revenueLe);
+  if (!attente.length) return;
+  for (const x of attente) x.publieeLe = new Date().toISOString();
+  ecrireJson(fichierRetraits(projet), r);
+}
+
+/** Sans publication notée, une erreur « corrigée » encore vue après ce délai revient dans la liste. */
+const DELAI_SANS_PUBLICATION = 7;
+
+/**
+ * Premier jour (UTC) où une erreur corrigée ne devrait plus arriver : au moins 12 h après la publication
+ * (temps que les anciens serveurs ferment), sinon 7 jours après le retrait.
+ */
+export function jourVerification(r: RetraitErreur): string {
+  const ms = r.publieeLe ? Date.parse(r.publieeLe) + JOUR_MS / 2 : Date.parse(r.date) + DELAI_SANS_PUBLICATION * JOUR_MS;
+  return jourDe(ms + JOUR_MS - 1);
+}
+
+/** Erreurs corrigées encore vues chez les joueurs après la correction (ids) : elles doivent revenir dans la liste. */
+export async function erreursRevenues(cle: string, univers: string, retraits: Retraits, vues: ErreurJoueurs[]): Promise<string[]> {
+  const aujourdhui = jourDe(Date.now());
+  const parJour = new Map<string, string[]>();
+  for (const { id } of vues) {
+    const r = retraits[id];
+    if (r?.raison !== 'corrigee' || r.revenueLe) continue;
+    const jour = jourVerification(r);
+    if (jour <= aujourdhui) parJour.set(jour, [...(parJour.get(jour) ?? []), id]);
+  }
+  const plusVieux = jourDe(Date.now() - (JOURS_ERREURS - 1) * JOUR_MS);
+  const revenues: string[] = [];
+  for (const [jour, ids] of parJour) {
+    const valeurs = await requeteMetrique(cle, univers, {
+      metric: 'ErrorCount',
+      granularity: 'None',
+      breakdown: ['MessageHash'],
+      limit: 100,
+      startTime: `${jour < plusVieux ? plusVieux : jour}T00:00:00Z`,
+      endTime: `${jourDe(Date.now() + JOUR_MS)}T00:00:00Z`,
+    });
+    for (const v of valeurs) {
+      const id = v.breakdowns?.find((b) => b.dimension === 'MessageHash')?.value;
+      if (id && ids.includes(id) && (v.dataPoints ?? []).some((p) => p.value > 0)) revenues.push(id);
+    }
+  }
+  return revenues;
 }
 
 interface DetailApi {

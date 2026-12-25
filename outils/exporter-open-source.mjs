@@ -52,7 +52,7 @@ if (!git(clone, 'status', '--porcelain')) {
   process.exit(0)
 }
 git(clone, '-c', 'user.name=Lupo', '-c', 'user.email=lupo@local', 'commit', '-q', '-m',
-  `${message}\n\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`)
+  `${message}\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`)
 execFileSync('git', ['push', 'origin', 'HEAD:main'], { cwd: clone, stdio: 'inherit' })
 console.log('Dépôt public à jour :', git(clone, 'log', '--oneline', '-1'))
 rmSync(dossier, { recursive: true, force: true })

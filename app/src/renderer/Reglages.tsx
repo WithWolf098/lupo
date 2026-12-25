@@ -141,7 +141,7 @@ function ChoixAutomatique({ p, regler, parCle }: { p: Preferences; regler: (m: P
         {p.routageAuto && (
           <Ligne titre="Modèle des réponses rapides" aide="Sonnet répond mieux ; Haiku est plus rapide et coûte moins.">
             <Choix value={p.voieLegere} onChange={(e) => regler({ voieLegere: e.target.value === 'haiku' ? 'haiku' : 'sonnet' })}>
-              <option value="sonnet">Sonnet 5.5</option>
+              <option value="sonnet">Sonnet 5.6</option>
               <option value="haiku">Haiku 5.5</option>
             </Choix>
           </Ligne>

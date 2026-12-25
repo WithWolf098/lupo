@@ -294,6 +294,7 @@ const api: Api = {
   ajouterMiniature: (projet, ou) => i('miniatures:ajouter', projet, ou),
   etatErreurs: (projet) => i('erreurs:etat', projet),
   releverErreurs: (projet, forcer) => i('erreurs:relever', projet, forcer),
+  retirerErreur: (projet, id, retirer) => i('erreurs:retirer', projet, id, retirer),
   surChangementErreurs: (cb) => ecouter('erreurs:change', cb),
   surAlertesErreurs: (cb) => ecouter('erreurs:alertes', cb),
   redemarrerServeurs: (projet) => i('jeu:redemarrerServeurs', projet),

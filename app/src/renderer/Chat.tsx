@@ -19,6 +19,7 @@ import {
   IBulle,
   ICode,
   ICoche,
+  ICopier,
   ICorbeille,
   ICrayon,
   ICube,
@@ -86,7 +87,9 @@ export const MODES: { id: ModePermission; nom: string; aide: string }[] = [
 ];
 const MODELES = [
   { id: '', nom: 'Par défaut', aide: 'Le modèle choisi par défaut' },
+  { id: 'claude-opus-5-6', nom: 'Opus 5.6', aide: 'Travaux complexes et tâches courantes' },
   { id: 'claude-opus-5-5', nom: 'Opus 5.5', aide: 'Travaux complexes et tâches courantes' },
+  { id: 'claude-sonnet-5-6', nom: 'Sonnet 5.6', aide: 'Le plus efficace pour les tâches simples' },
   { id: 'claude-sonnet-5-5', nom: 'Sonnet 5.5', aide: 'Le plus efficace pour les tâches simples' },
   { id: 'claude-fable-5-2', nom: 'Fable 5.2', aide: 'Pour les défis les plus durs' },
   { id: 'claude-haiku-5-5', nom: 'Haiku 5.5', aide: 'Le plus rapide pour les réponses courtes' },
@@ -164,6 +167,22 @@ export const LIBELLES_ETAT: Record<Etat, string> = {
 
 function md(texte: string): string {
   return DOMPurify.sanitize(marked.parse(texte, { async: false, gfm: true, breaks: true }) as string, { ADD_ATTR: ['target'] });
+}
+
+/** Bouton sous un message (à gauche, visible au survol) : copie son texte d'origine, puis montre une coche. */
+function BoutonCopier({ texte }: { texte: string }) {
+  const [copie, setCopie] = useState(false);
+  useEffect(() => {
+    if (!copie) return;
+    const m = setTimeout(() => setCopie(false), 1500);
+    return () => clearTimeout(m);
+  }, [copie]);
+  const nom = copie ? t('Copié') : t('Copier le message');
+  return (
+    <button className={`bouton-copier ${copie ? 'copie' : ''}`} title={nom} aria-label={nom} onClick={() => void api.copier(texte).then(() => setCopie(true))}>
+      {copie ? <ICoche width={11} height={11} /> : <ICopier width={11} height={11} />}
+    </button>
+  );
 }
 
 const chaine = (v: unknown) => (typeof v === 'string' ? v : '');
@@ -868,6 +887,7 @@ export function PanneauAgent({ agentId, projet, actif, compact, onActiver, onOuv
                       {x.route.plus ? '' : ` · ${t('auto')}`}
                     </span>
                   )}
+                  {x.texte.trim() && <BoutonCopier texte={x.texte} />}
                 </div>
               );
             case 'rapide':
@@ -894,6 +914,7 @@ export function PanneauAgent({ agentId, projet, actif, compact, onActiver, onOuv
                       )
                     )}
                   </div>
+                  <BoutonCopier texte={x.texte} />
                 </div>
               );
             case 'texte': {
@@ -909,8 +930,9 @@ export function PanneauAgent({ agentId, projet, actif, compact, onActiver, onOuv
                 !suivant.reprise &&
                 i + 2 < agent.elements.length;
               return (
-                <div key={x.cle} className={`msg-claude ${repartir ? 'avec-repartir' : ''}`}>
+                <div key={x.cle} className="msg-claude">
                   <div className="markdown" dangerouslySetInnerHTML={{ __html: md(x.texte) }} />
+                  {x.texte.trim() && <BoutonCopier texte={x.texte} />}
                   {repartir && (
                     <button
                       className="bouton-repartir"

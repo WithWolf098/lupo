@@ -827,11 +827,14 @@ audio { width: 100%; height: 32px; }
 .suggestion:hover { border-color: var(--accent); }
 .msg-user { align-self: flex-end; max-width: 88%; background: var(--panneau-2); border: 1px solid var(--bord); border-radius: 14px 14px 4px 14px; padding: 8px 13px; white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 6px; }
 .msg-claude { line-height: 1.6; overflow-wrap: anywhere; }
-/* « Repartir d'ici » : petite pilule qui apparaît au survol de la réponse finale d'un tour. */
-.msg-claude.avec-repartir { position: relative; }
-.bouton-repartir { position: absolute; right: 0; bottom: -10px; z-index: 2; display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--bord-fort); background: var(--panneau-2); color: var(--attenue); font-size: 11px; opacity: 0; pointer-events: none; transition: opacity 0.12s, transform 0.12s, color 0.12s; }
-.msg-claude.avec-repartir:hover .bouton-repartir { opacity: 1; pointer-events: auto; }
-.bouton-repartir:hover { color: var(--accent-fort); border-color: var(--accent); transform: scale(1.06); }
+/* Boutons sous un message, au survol : copier à gauche, « Repartir d'ici » à droite. La marge du bas leur garde la place (rien n'est caché ni décalé). */
+.msg-user, .msg-claude { position: relative; margin-bottom: 12px; }
+.bouton-repartir, .bouton-copier { position: absolute; top: 100%; z-index: 2; height: 19px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; border-radius: 999px; border: 1px solid var(--bord-fort); background: var(--panneau-2); color: var(--attenue); font-size: 11px; user-select: none; opacity: 0; pointer-events: none; transition: opacity 0.12s, transform 0.12s, color 0.12s; }
+.bouton-repartir { right: 0; padding: 0 9px; }
+.bouton-copier { left: 0; width: 26px; padding: 0; }
+.msg-user:hover .bouton-copier, .msg-claude:hover > .bouton-copier, .msg-claude:hover > .bouton-repartir, .bouton-copier:focus-visible, .bouton-repartir:focus-visible { opacity: 1; pointer-events: auto; }
+.bouton-repartir:hover, .bouton-copier:hover { color: var(--accent-fort); border-color: var(--accent); transform: scale(1.06); }
+.bouton-copier.copie { color: var(--accent-fort); border-color: var(--accent); }
 .msg-user.msg-fiche { border-style: dashed; color: var(--attenue); font-style: italic; }
 .msg-user.msg-pendant { border-style: dashed; border-color: color-mix(in srgb, var(--accent) 45%, var(--bord)); }
 /* Choix automatique : effort donné au message (sous la bulle), réponse rapide (modèle léger sans outils). */
@@ -2820,7 +2823,7 @@ input.decoupeur-champ { width: 70px; height: 28px; padding: 0 8px; border-radius
 .er-bloc h3 .er-actualiser { width: 24px; height: 24px; margin-left: auto; }
 .er-bloc .tourne { animation: tourne 1.2s linear infinite; }
 .er-liste { list-style: none; margin: 0; padding: 0; }
-.er-ligne { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 10px; padding: 6px 0; border-top: 1px solid var(--bord); }
+.er-ligne { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 4px 8px; padding: 6px 0; border-top: 1px solid var(--bord); }
 .er-ligne:first-child { border-top: 0; }
 .er-tete { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 4px 8px; border: 0; border-radius: 8px; background: none; text-align: left; transition: background 0.12s; }
 .er-tete:hover { background: var(--survol); }
@@ -2835,6 +2838,13 @@ input.decoupeur-champ { width: 70px; height: 28px; padding: 0 8px; border-radius
 .er-trace { grid-column: 1 / -1; margin: 2px 0 4px 30px; padding: 10px 12px; max-height: 260px; overflow: auto; border: 1px solid var(--bord); border-radius: 8px; background: var(--editeur); font: 11.5px/1.5 var(--code); color: var(--texte); white-space: pre-wrap; word-break: break-word; user-select: text; }
 .er-plus { margin-top: 6px; padding: 4px 8px; border: 0; border-radius: 7px; background: none; color: var(--accent-fort); font-size: 12px; transition: background 0.12s; }
 .er-plus:hover { background: var(--survol); }
+.er-retirer { width: 28px; height: 28px; }
+.er-retirer:hover { color: var(--accent-fort); }
+.er-voir-retirees { color: var(--attenue); }
+.er-retiree { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 6px 0 6px 8px; border-top: 1px solid var(--bord); }
+.er-retiree:first-child { border-top: 0; }
+.er-retiree .er-message { color: var(--attenue); }
+.er-retiree .er-infos { display: block; }
 .er-aucune { display: flex; align-items: center; gap: 8px; }
 .er-manque { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .publication .tourne { animation: tourne 1.2s linear infinite; }

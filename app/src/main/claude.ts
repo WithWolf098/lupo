@@ -21,6 +21,7 @@ import { noterDepense } from './depenseClaude';
 import { marcheRoblox } from './marcheRoblox';
 import { videosYoutube } from './youtube';
 import { radarOuvert } from './ipcRadar';
+import { erreursPourAgent } from './ipcErreurs';
 import { statsPourAgent } from './ipcStats';
 import type { ArgsAnimerUi } from './animationsUi';
 import { MOTIFS } from '../shared/moteurAnimJs';
@@ -41,6 +42,7 @@ const OUTIL_VOIR_CINE = 'mcp__logiciel__voir_cinematique';
 const OUTIL_RETOUCHE = 'mcp__logiciel__retoucher_image';
 const OUTIL_MARCHE = 'mcp__logiciel__marche_roblox';
 const OUTIL_STATS = 'mcp__logiciel__stats_jeu';
+const OUTIL_ERREURS = 'mcp__logiciel__erreurs_joueurs';
 const OUTIL_YOUTUBE = 'mcp__logiciel__videos_youtube';
 const OUTIL_MODELE = 'mcp__logiciel__generer_modele';
 const OUTIL_SON = 'mcp__logiciel__generer_son';
@@ -62,6 +64,9 @@ const CONSTRUIT_MAP = /Instance\.new\s*\(\s*["'](Part|WedgePart|CornerWedgePart|
 const OUTIL_RETENIR = 'mcp__logiciel__retenir';
 const OUTIL_OUBLIER = 'mcp__logiciel__oublier';
 
+/** Sonnet utilisé par Lupo (sous-agent « analyste », réponses rapides, skills, scripts Blender) : version fixée, pas l'alias « sonnet ». */
+const MODELE_SONNET = 'claude-sonnet-5-6';
+
 /** Sous-agents de lecture (skill « lectures-deleguees ») : modèle imposé, lecture seule, réponse courte. */
 const CONSIGNE_SOUS_AGENT =
   "Tu lis le projet pour un autre agent qui va coder. Tu ne modifies rien. Réponds court et précis : chemins fichier:ligne, noms de fonctions, valeurs, et quelques lignes de code clés seulement si elles servent. Jamais le contenu complet des fichiers. Si tu ne trouves pas, dis où tu as cherché.";
@@ -76,7 +81,7 @@ const SOUS_AGENTS_LECTURE = {
     description: 'Sonnet : résumer comment marche un système, comparer des fichiers, repérer une incohérence (quand il faut juger, pas seulement trouver).',
     prompt: CONSIGNE_SOUS_AGENT,
     tools: ['Read', 'Grep', 'Glob'],
-    model: 'sonnet',
+    model: MODELE_SONNET,
   },
 };
 
@@ -1341,6 +1346,24 @@ export class SessionClaude {
       },
     );
 
+    const erreursJoueurs = tool(
+      'erreurs_joueurs',
+      "Erreurs de scripts des vrais joueurs du jeu publié (onglet Statistiques → « Erreurs des joueurs »). « lister » : erreurs à traiter des 7 derniers jours (id, nombre, message, trace). « retirer » : enlève de la liste les erreurs que tu viens de régler, avec raison = « corrigee » (la cause est trouvée et corrigée dans le code) ou « rien » (tu as vérifié dans le code : sans effet pour les joueurs, rien à corriger) et une note d'une phrase. Retire toi-même dès que c'est réglé, sans demander : l'utilisateur voit les erreurs retirées avec ta note et peut les remettre. N'en retire JAMAIS une dont la cause n'est pas trouvée, dont la correction n'est pas faite, ou que tu n'as pas regardée.",
+      {
+        action: z.enum(['lister', 'retirer']),
+        ids: z.array(z.string()).optional().describe('Pour retirer : id exacts des erreurs (plusieurs si elles ont la même cause)'),
+        raison: z.enum(['corrigee', 'rien']).optional().describe('Pour retirer'),
+        note: z.string().optional().describe("Pour retirer : une phrase courte et simple, dans la langue de l'utilisateur (ce qui plantait, ou pourquoi ce n'est rien)"),
+      },
+      async (a) => {
+        try {
+          return { content: [{ type: 'text' as const, text: await erreursPourAgent(this.o.cwd, a) }] };
+        } catch (e) {
+          return { content: [{ type: 'text' as const, text: (e as Error).message }], isError: true };
+        }
+      },
+    );
+
     let consignes = CONSIGNES + consignesGeneration(cles);
     if (consignesGeneration(cles)) consignes += consignesRecettes();
     // Skill « jeu-en-anglais » actif → rappel permanent (un skill seul ne se charge que si l'agent y pense).
@@ -1407,7 +1430,7 @@ Sons du jeu : tous les effets sonores sont dans ${sons} (onglet Sons de Lupo, o�
         systemPrompt: { type: 'preset', preset: 'claude_code', append: consignes },
         // La mémoire automatique de Claude Code est coupée : les souvenirs passent par retenir / oublier (visibles dans Lupo).
         settings: { autoMemoryEnabled: false, disableAllHooks: true }, // pas les hooks de l'utilisateur (ex. notification « Stop ») : Lupo a ses propres notifications
-        mcpServers: { ...ajoutes, logiciel: createSdkMcpServer({ name: 'logiciel', version: '0.1.0', tools: [proposer, exemples, genreJeu, choisirDa, noterDa, materiauStuds, montrer, voirAnimation, voirEcran, animerUiOutil, voirAnimUi, voirEffet, voirCine, retouche, versEcran, valider, retenir, oublierOutil, marche, youtube, statsJeu, ...studio, ...studioOutils, ...generation] }) },
+        mcpServers: { ...ajoutes, logiciel: createSdkMcpServer({ name: 'logiciel', version: '0.1.0', tools: [proposer, exemples, genreJeu, choisirDa, noterDa, materiauStuds, montrer, voirAnimation, voirEcran, animerUiOutil, voirAnimUi, voirEffet, voirCine, retouche, versEcran, valider, retenir, oublierOutil, marche, youtube, statsJeu, erreursJoueurs, ...studio, ...studioOutils, ...generation] }) },
         plugins: this.o.plugin ? [{ type: 'local', path: this.o.plugin }] : undefined,
         ...(deleguer ? { agents: SOUS_AGENTS_LECTURE } : {}),
         // Sans autorisation : lire un skill, regarder Studio (rien n'est modifié). studio_code demande (il modifie la place).
@@ -1429,7 +1452,7 @@ Sons du jeu : tous les effets sonores sont dans ${sons} (onglet Sons de Lupo, o�
             },
           ],
         },
-        allowedTools: [OUTIL_CHOIX, OUTIL_EXEMPLES, OUTIL_GENRE, OUTIL_DA, OUTIL_DA_NOTER, OUTIL_VALIDER, OUTIL_RETENIR, OUTIL_OUBLIER, OUTIL_MONTRER, OUTIL_VOIR_ANIM, OUTIL_VOIR_ECRAN, OUTIL_ANIMER_UI, OUTIL_VOIR_ANIM_UI, OUTIL_VOIR_EFFET, OUTIL_VOIR_CINE, OUTIL_RETOUCHE, OUTIL_CAPTURE, OUTIL_ARBRE, OUTIL_LOGS, OUTIL_VERIF_MAP, OUTIL_MARCHE, OUTIL_YOUTUBE, OUTIL_STATS, 'Skill'],
+        allowedTools: [OUTIL_CHOIX, OUTIL_EXEMPLES, OUTIL_GENRE, OUTIL_DA, OUTIL_DA_NOTER, OUTIL_VALIDER, OUTIL_RETENIR, OUTIL_OUBLIER, OUTIL_MONTRER, OUTIL_VOIR_ANIM, OUTIL_VOIR_ECRAN, OUTIL_ANIMER_UI, OUTIL_VOIR_ANIM_UI, OUTIL_VOIR_EFFET, OUTIL_VOIR_CINE, OUTIL_RETOUCHE, OUTIL_CAPTURE, OUTIL_ARBRE, OUTIL_LOGS, OUTIL_VERIF_MAP, OUTIL_MARCHE, OUTIL_YOUTUBE, OUTIL_STATS, OUTIL_ERREURS, 'Skill'],
         canUseTool: (outil, entree, { signal, suggestions }) => {
           // Rafale et playtest SANS code : regarder / tester, sans autorisation. AVEC code : du Luau de l'agent tourne
           // (requêtes HTTP, DataStore… jamais annulés, même par la rafale) → on demande, comme pour studio_code.
@@ -1873,10 +1896,10 @@ export function demanderHaiku(o: QuestionSimple): Promise<{ texte: string; coutU
 
 /** Même chose avec Sonnet, pour un texte qui demande du jugement (ex. skill écrit depuis une recette). */
 export function demanderSonnet(o: QuestionSimple): Promise<{ texte: string; coutUsd: number }> {
-  return demanderModele('claude-sonnet-5-5', o);
+  return demanderModele(MODELE_SONNET, o);
 }
 
-async function demanderModele(modele: 'claude-haiku-5-5' | 'claude-sonnet-5-5', o: QuestionSimple): Promise<{ texte: string; coutUsd: number }> {
+async function demanderModele(modele: 'claude-haiku-5-5' | typeof MODELE_SONNET, o: QuestionSimple): Promise<{ texte: string; coutUsd: number }> {
   const nom = modele === 'claude-haiku-5-5' ? 'Haiku' : 'Sonnet';
   const { query } = await chargerSdk();
   const arret = new AbortController();
@@ -1955,7 +1978,7 @@ export async function ecrireScriptBlender(o: {
     prompt,
     options: {
       cwd: o.cwd,
-      model: 'claude-sonnet-5-5',
+      model: MODELE_SONNET,
       env: o.env,
       pathToClaudeCodeExecutable: o.binaire,
       systemPrompt: o.style ? `${CONSIGNE_BLENDER}\n\n${REGLES_COMPLETES[o.style]}` : CONSIGNE_BLENDER,
