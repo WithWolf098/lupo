@@ -99,6 +99,18 @@ export const ILivre = base(
     <path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5M8.5 7.5h7M8.5 11h5" />
   </>,
 );
+export const IAgrandir = base(<path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" />);
+export const IReduire = base(<path d="M20 10h-6V4M14 10l7-7M4 14h6v6M10 14l-7 7" />);
+export const IEpingle = base(<path d="M9 3h6l-1 6 4 4H6l4-4zM12 13v8" />);
+/** Mode Focus : un grand chat et des cartes. */
+export const IFocus = base(
+  <>
+    <rect x="3" y="4" width="11" height="16" rx="2" />
+    <rect x="17" y="4" width="4" height="4" rx="1" />
+    <rect x="17" y="10" width="4" height="4" rx="1" />
+    <rect x="17" y="16" width="4" height="4" rx="1" />
+  </>,
+);
 export const IPlus = base(<path d="M12 5v14M5 12h14" />);
 export const ITrombone = base(<path d="m21 11.5-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l8-8" />);
 export const IFleche = base(<path d="M12 19V5M5 12l7-7 7 7" />);

@@ -443,7 +443,7 @@ export function ApercuEcran({ chemin, projet, onTexte }: { chemin: string; proje
     if (!noeudChoisi) return '';
     const m = magasinDe(projet);
     const base = chemin.replace(/^.*[\\/]/, '');
-    const auteur = m.agents.find((a) => !a.fiche && JSON.stringify(a.elements).includes(base));
+    const auteur = m.agents.find((a) => !a.fiche && !a.fournisseur && JSON.stringify(a.elements).includes(base));
     const id = auteur?.id ?? agentPourDemande(projet);
     const relatif = chemin.toLowerCase().startsWith(projet.toLowerCase()) ? chemin.slice(projet.length + 1).replace(/\\/g, '/') : chemin;
     const objet = cheminDe(noeudChoisi) || noeudChoisi.nom;

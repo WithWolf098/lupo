@@ -55,6 +55,7 @@ export interface ReglagesFichier {
   services?: Partial<Record<IdService, { actif: boolean; cle?: string /* chiffrée, base64 */ }>>;
   robloxGroupe?: { id: string; nom?: string; cle: string /* chiffrée */ };
   skillsDesactives?: string[];
+  skillsDesactivesChatgpt?: string[];
   /** Son des notifications choisi par l'utilisateur (copié dans userData/sons) ; absent = son de base. */
   sonNotification?: { nom: string; fichier: string };
   prefs?: Partial<Preferences>;
@@ -134,6 +135,7 @@ function dispositionDe(v: unknown): Disposition {
     fichiers: typeof o.fichiers === 'boolean' ? o.fichiers : d.fichiers,
     arbre: typeof o.arbre === 'boolean' ? o.arbre : d.arbre,
     compagnon: compagnons.includes(o.compagnon as PanneauCompagnon) ? (o.compagnon as PanneauCompagnon) : null,
+    affichageAgents: o.affichageAgents === 'grille' ? 'grille' : 'focus',
     barreProjet: o.barreProjet ? resoudreBarre('projet', o.barreProjet) : null,
     barreTitre: o.barreTitre ? resoudreBarre('titre', o.barreTitre) : null,
   };
@@ -220,7 +222,7 @@ export function reglagesPublics(r: ReglagesFichier): Reglages {
     onglets: r.onglets ?? { ouverts: [], affiche: null },
     blenderManuel: r.blender,
     robloxGroupe: r.robloxGroupe && { id: r.robloxGroupe.id, nom: r.robloxGroupe.nom },
-    skills: listerSkills(r.skillsDesactives),
+    skills: listerSkills(r.skillsDesactives, r.skillsDesactivesChatgpt),
     sonNotification: r.sonNotification?.nom ?? null,
     prefs: prefsDe(r),
     equipes: equipesDe(r),

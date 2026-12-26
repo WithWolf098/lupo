@@ -16,6 +16,7 @@ import { sansAccents } from '../shared/texte';
 import type { BilanRoutage } from '../shared/routage';
 import { api, messageErreur } from './api';
 import { CarteClaude, CarteNode, CarteService } from './Assistant';
+import { CarteChatgpt } from './Chatgpt';
 import { MODES } from './Chat';
 import {
   IBoite,
@@ -134,7 +135,7 @@ function ChoixAutomatique({ p, regler, parCle }: { p: Preferences; regler: (m: P
       <div className="liste-reglages">
         <Ligne
           titre="Réponses rapides et effort automatique"
-          aide="Une question générale reçoit une réponse rapide d’un modèle léger, sans outils (l’agent la reçoit avec ton message suivant). Le reste part à l’agent, avec un effort adapté au message. Dans le doute : l’agent complet. Le modèle de l’agent ne change jamais (pas de cache perdu)."
+          aide="Une question générale reçoit une réponse rapide d’un modèle léger, sans outils (l’agent la reçoit avec ton message suivant). Le reste part à l’agent, avec un effort adapté au message. Dans le doute : l’agent complet. Le modèle de l’agent ne change jamais (pas de cache perdu). ChatGPT : seulement l’effort."
         >
           <input type="checkbox" className="interrupteur" checked={p.routageAuto} onChange={(e) => regler({ routageAuto: e.target.checked })} />
         </Ligne>
@@ -780,22 +781,33 @@ function GroupeRoblox({ r, onChange }: { r: R; onChange: (r: R) => void }) {
   );
 }
 
-/** Skills de Lupo : un interrupteur par skill. */
+/** Skills de Lupo : un onglet par IA, un interrupteur par skill (choix séparés). */
 function Skills({ r, onChange }: { r: R; onChange: (r: R) => void }) {
+  const [ia, setIa] = useState<'claude' | 'chatgpt'>('claude');
   const [ouvert, setOuvert] = useState<string | null>(null);
   const [aSupprimer, setASupprimer] = useState<string | null>(null);
   useEffect(() => api.surSkills(() => void api.lireReglages().then(onChange)), [onChange]);
   if (!r.skills.length) return null;
-  const actifs = r.skills.filter((s) => s.actif).length;
+  const gpt = ia === 'chatgpt';
+  const liste = gpt ? r.skills.filter((s) => s.chatgpt !== undefined) : r.skills;
+  const estActif = (s: R['skills'][number]) => (gpt ? !!s.chatgpt : s.actif);
   return (
-    <section className="section-reglages">
+    <section className={`section-reglages ${gpt ? 'ia-chatgpt' : ''}`}>
       <h3>
-        {t('Skills des agents')} <span className="compte-skills">{t('{a}/{n} actifs', { a: actifs, n: r.skills.length })}</span>
+        {t('Skills des agents')} <span className="compte-skills">{t('{a}/{n} actifs', { a: liste.filter(estActif).length, n: liste.length })}</span>
       </h3>
+      <div className="rg-segments skills-onglets" role="tablist">
+        <button role="tab" aria-selected={!gpt} className={gpt ? '' : 'actif'} onClick={() => setIa('claude')}>
+          Claude
+        </button>
+        <button role="tab" aria-selected={gpt} className={gpt ? 'actif' : ''} onClick={() => setIa('chatgpt')}>
+          ChatGPT
+        </button>
+      </div>
       <div className="rg-bloc">
         <div className="liste-skills">
-          {r.skills.map((s) => (
-            <label key={s.id} className={`skill ${s.actif ? 'actif' : ''}`} onMouseLeave={() => aSupprimer === s.id && setASupprimer(null)}>
+          {liste.map((s) => (
+            <label key={s.id} className={`skill ${estActif(s) ? 'actif' : ''}`} onMouseLeave={() => aSupprimer === s.id && setASupprimer(null)}>
               <span className="skill-texte">
                 <strong>
                   {s.titre}
@@ -835,13 +847,19 @@ function Skills({ r, onChange }: { r: R; onChange: (r: R) => void }) {
                   </button>
                 </span>
               )}
-              <input type="checkbox" className="interrupteur" checked={s.actif} onChange={(e) => void api.reglerSkill(s.id, e.target.checked).then(onChange)} />
+              <input type="checkbox" className="interrupteur" checked={estActif(s)} onChange={(e) => void api.reglerSkill(s.id, e.target.checked, gpt ? 'chatgpt' : undefined).then(onChange)} />
             </label>
           ))}
         </div>
         <p className="aide">
-          {t('Des fiches de savoir-faire que les agents lisent quand le sujet arrive. Les changements valent pour les nouveaux agents.')}{' '}
-          {t('Les skills « perso » viennent de tes recettes (Assets → Recettes → En faire un skill).')}
+          {gpt ? (
+            t('Les fiches que ChatGPT lit avant de donner son avis. Celles pour coder ou fabriquer restent à Claude.')
+          ) : (
+            <>
+              {t('Des fiches de savoir-faire que les agents lisent quand le sujet arrive. Les changements valent pour les nouveaux agents.')}{' '}
+              {t('Les skills « perso » viennent de tes recettes (Assets → Recettes → En faire un skill).')}
+            </>
+          )}
         </p>
       </div>
       {ouvert && <FenetreSkill skill={ouvert} onFermer={() => setOuvert(null)} />}
@@ -1145,6 +1163,11 @@ export function Reglages({
             <CarteNode det={det} onDetections={setDet} />
           </div>
           <p className="aide">{t('Changer la connexion termine les conversations en cours.')}</p>
+        </section>
+
+        <section className="section-reglages">
+          <h3>ChatGPT</h3>
+          <CarteChatgpt />
         </section>
 
         <section className="section-reglages">

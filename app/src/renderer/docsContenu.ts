@@ -236,6 +236,7 @@ Lupo regarde chaque message avant de l'envoyer :
 - tout le reste part à **l'agent complet**, avec un **effort** adapté : élevé pour un plan, un bug ou la sauvegarde, faible pour une petite retouche (couleur, texte). Dans le doute, c'est toujours l'agent complet.
 - Sous une réponse rapide, **Passer à l'agent complet** renvoie la question à l'agent.
 - Le bouton **+ d'effort** (à côté du modèle) donne un niveau d'effort en plus au prochain message seulement.
+- **ChatGPT** : pas de réponse rapide, seulement l'effort. Faible pour une question simple, moyen pour une analyse ou un avis, élevé pour un plan, un équilibrage ou un bug. « Approfondis » ou « tu te trompes » monte d'un niveau, « en bref » le baisse. Jamais plus haut qu'élevé tout seul.
 - Le modèle de l'agent ne change jamais : la conversation reste économique (cache gardé). Un effort choisi dans le menu du modèle passe avant l'effort automatique.
 - Pour couper ou choisir Haiku : **Réglages → Agents → Connexion et agents → Choix automatique** (avec le bilan des 30 derniers jours).
 
@@ -271,6 +272,9 @@ Une fenêtre te demande : quitter maintenant, attendre qu'ils aient fini, ou ann
         corps: `## Équipes d'agents
 Dans le menu **➕**, une équipe lance plusieurs agents d'un coup, chacun avec un **rôle** (par exemple code, interface, assets).
 
+## Trois chats ou plus : le mode Focus
+Un ou deux chats restent en grand, les autres deviennent de petites **cartes** à droite (état, titre, dernière ligne). Un clic sur une carte l'affiche en grand ; l'**épingle** garde un chat à sa place. Le bouton orange **t'attend** mène à l'agent suivant qui a besoin de toi. L'icône à côté du menu **➕** revient à la grille.
+
 ## Diffuser les frappes
 L'option **Diffuser les frappes** envoie ce que tu tapes à plusieurs agents en même temps.
 
@@ -296,7 +300,7 @@ Le **micro** (ou **Ctrl+Maj+Espace**) transcrit ta voix. Le moteur par défaut t
         titre: 'Skills et mémoire',
         resume: 'Le savoir-faire des agents et ce dont ils se souviennent.',
         corps: `## Skills
-Les skills sont des **fiches** que les agents lisent quand elles servent : TypeScript pour Roblox, serveur sûr, interfaces, vérification, plan, modèles de jeux, monétisation, équilibrage, effets visuels, ressenti de jeu, animation procédurale, cinématiques, statistiques, diagnostic du jeu, aperçus… **Réglages → Agents** permet d'activer ou couper chacune. Tu peux aussi en faire à partir d'une recette (**Assets → Recettes → En faire un skill**) : badge **perso**.
+Les skills sont des **fiches** que les agents lisent quand elles servent : TypeScript pour Roblox, serveur sûr, interfaces, vérification, plan, modèles de jeux, monétisation, équilibrage, effets visuels, ressenti de jeu, animation procédurale, cinématiques, statistiques, diagnostic du jeu, miniatures et pubs, mises à jour et événements, aperçus… **Réglages → Agents** permet d'activer ou couper chacune, avec un onglet **Claude** et un onglet **ChatGPT** (choix séparés ; ChatGPT n'a que les fiches de conseil). Tu peux aussi en faire à partir d'une recette (**Assets → Recettes → En faire un skill**) : badge **perso**.
 
 ## Mémoire
 Dis « **souviens-toi que…** » : l'agent l'écrit dans une note.
@@ -464,6 +468,7 @@ La bibliothèque vit dans le dossier de stockage choisi au premier lancement.`,
 - **Copier** : il le refait le plus fidèlement possible ;
 - **Modifier** : pareil, avec les changements que tu écris ;
 - **Réutiliser la base** : il garde la structure et le style pour faire autre chose (une boutique devient un menu de pets…) ;
+- **✨ Créer une maquette** : décris ce que tu veux, ChatGPT (ou OpenAI / Gemini, selon tes services) le dessine : l'écran complet pour une interface, ou 4 vues de l'objet pour un modèle 3D. Tu peux la **refaire** ou la **corriger**, puis l'agent la reproduit dans l'onglet Images ou dans Blender. La maquette elle-même ne va jamais dans le jeu ;
 - ou **Aucun : crée de zéro**.
 
 Une capture n'est jamais copiée telle quelle dans le jeu : l'agent s'en sert de modèle et la refait. Le **genre du jeu** est déduit par l'agent au début de la création, d'après les jeux Roblox semblables. Les Inspirations sont rangées dans le dossier de stockage, dossier \`Inspirations\`.`,
@@ -715,6 +720,7 @@ Il liste les commandes de Lupo, les fichiers (**Ctrl+P**), les projets ouverts e
 - **Ctrl+N** : nouveau projet
 - **Ctrl+Maj+A** : ajouter un agent
 - **Ctrl+B** : panneau Fichiers ; **Ctrl+Maj+J** : section Jeu ; **Ctrl+Maj+G** : section Agents
+- **Ctrl+Maj+E** : agent suivant qui t'attend ; **Ctrl+Maj+F** : agrandir le chat actif
 - **Ctrl+S** : enregistrer
 - **Ctrl+Maj+Espace** : dictée vocale`,
       },

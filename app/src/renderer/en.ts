@@ -159,6 +159,8 @@ export const EN: Record<string, string> = {
   'Ctrl+Maj+A': 'Ctrl+Shift+A',
   'Ctrl+Maj+C': 'Ctrl+Shift+C',
   'Ctrl+Maj+G': 'Ctrl+Shift+G',
+  'Ctrl+Maj+E': 'Ctrl+Shift+E',
+  'Ctrl+Maj+F': 'Ctrl+Shift+F',
   'Ctrl+Maj+Espace': 'Ctrl+Shift+Space',
   'Ctrl+ù': 'Ctrl+`',
   Entrée: 'Enter',
@@ -333,6 +335,8 @@ export const EN: Record<string, string> = {
   '{a}/{n} actifs': '{a}/{n} on',
   'Des fiches de savoir-faire que les agents lisent quand le sujet arrive. Les changements valent pour les nouveaux agents.':
     'Know-how sheets agents read when the topic comes up. Changes apply to new agents.',
+  'Les fiches que ChatGPT lit avant de donner son avis. Celles pour coder ou fabriquer restent à Claude.':
+    'The sheets ChatGPT reads before giving its opinion. Those for coding or building stay with Claude.',
   'Éditeur de code': 'Code editor',
   'Taille du texte': 'Text size',
   'Dans l’éditeur de code.': 'In the code editor.',

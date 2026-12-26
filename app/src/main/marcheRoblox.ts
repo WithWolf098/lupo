@@ -1,4 +1,5 @@
-import { motsDuTitre, type JeuDetail, type Radar } from './radar';
+import { motsDuTitre, type JeuDetail } from './radar';
+import type { RadarDistant } from './radarClient';
 import type { LigneRadar } from '../shared/api';
 
 /**
@@ -48,19 +49,19 @@ function indicateurs(l: LigneRadar | undefined): string {
   return p.join(' · ');
 }
 
-function historique(radar: Radar): string {
-  const r = radar.resume();
+async function historique(radar: RadarDistant): Promise<string> {
+  const r = await radar.resume();
   const j = r.premierReleve ? Math.floor((Date.now() - r.premierReleve) / JOUR) : 0;
   return `Radar de Lupo : ${nombre(r.jeuxSuivis)} jeux suivis, historique de ${j} jour(s) (relevés toutes les 30 min par le serveur Lupo, même quand Lupo est fermé ; la croissance sur 7 jours demande ~4 jours de relevés).`;
 }
 
-async function chercher(radar: Radar, texte: string, pages: number, n: number): Promise<string> {
+async function chercher(radar: RadarDistant, texte: string, pages: number, n: number): Promise<string> {
   const trouves = await radar.chercher(texte, pages);
   if (!trouves.length) return `Recherche Roblox « ${texte} » : aucun jeu trouvé.`;
   trouves.sort((a, b) => b.joueurs - a.joueurs);
   const total = trouves.reduce((s, g) => s + g.joueurs, 0);
   const tete = trouves.slice(0, n);
-  const connus = new Map(radar.lignes(tete.map((g) => g.id)).map((l) => [l.id, l]));
+  const connus = new Map((await radar.lignes(tete.map((g) => g.id))).map((l) => [l.id, l]));
   // Âge et créateur des jeux inconnus du radar : demandés à Roblox (un seul appel pour 50 jeux).
   const inconnus = tete.filter((g) => !connus.get(g.id)?.cree).map((g) => g.id);
   const direct = new Map<number, JeuDetail>();
@@ -93,33 +94,33 @@ async function chercher(radar: Radar, texte: string, pages: number, n: number): 
     ...lignes,
     trouves.length > n ? `… et ${trouves.length - n} autres (${nombre(trouves.slice(n).reduce((s, g) => s + g.joueurs, 0))} joueurs au total).` : '',
     '',
-    historique(radar),
+    await historique(radar),
   ]
     .filter((x, i, t) => x !== '' || t[i - 1] !== '')
     .join('\n');
 }
 
 /** id du jeu (universe) depuis un id, un id de place ou un lien roblox.com/games/<place>. */
-async function trouverJeu(radar: Radar, entree: string): Promise<number | null> {
+async function trouverJeu(radar: RadarDistant, entree: string): Promise<number | null> {
   const lien = entree.match(/roblox\.com\/games\/(\d+)/i);
-  if (lien) return radar.jeuDeLaPlace(Number(lien[1])) ?? (await radar.jeuDeLaPlaceEnDirect(Number(lien[1])));
+  if (lien) return (await radar.jeuDeLaPlace(Number(lien[1]))) ?? (await radar.jeuDeLaPlaceEnDirect(Number(lien[1])));
   const n = Number(entree.trim());
   if (!Number.isFinite(n) || n <= 0) return null;
-  if (radar.lignes([n]).length) return n;
-  const parPlace = radar.jeuDeLaPlace(n);
+  if ((await radar.lignes([n])).length) return n;
+  const parPlace = await radar.jeuDeLaPlace(n);
   if (parPlace) return parPlace;
   const direct = await radar.detailsEnDirect([n]).catch(() => []);
   if (direct.length) return n;
   return radar.jeuDeLaPlaceEnDirect(n).catch(() => null);
 }
 
-async function ficheJeu(radar: Radar, entree: string): Promise<string> {
+async function ficheJeu(radar: RadarDistant, entree: string): Promise<string> {
   const id = await trouverJeu(radar, entree);
   if (!id) return `Jeu introuvable : « ${entree} » (donne l’id du jeu, l’id de la place ou le lien roblox.com/games/…).`;
   const [d] = await radar.detailsEnDirect([id]).catch(() => [] as JeuDetail[]);
-  const l = radar.lignes([id])[0];
+  const l = (await radar.lignes([id]))[0];
   if (!d && !l) return `Jeu ${id} introuvable sur Roblox (privé ou supprimé ?).`;
-  const det = radar.detail(id);
+  const det = await radar.detail(id);
   const nom = (d?.name ?? l!.nom).trim();
   const cree = d?.created ? Date.parse(d.created) : (l?.cree ?? 0);
   const maj = d?.updated ? Date.parse(d.updated) : (l?.maj ?? 0);
@@ -161,9 +162,9 @@ async function ficheJeu(radar: Radar, entree: string): Promise<string> {
   return p.join('\n');
 }
 
-function tendances(radar: Radar, mot: string | undefined, n: number): string {
-  const l = radar.tendances(mot, n);
-  const themes = radar.themesSuivis();
+async function tendances(radar: RadarDistant, mot: string | undefined, n: number): Promise<string> {
+  const l = await radar.tendances(mot, n);
+  const themes = await radar.themesSuivis();
   const p = [
     mot ? `Jeux du thème « ${mot} » qui montent (radar) :` : 'Jeux qui montent selon le radar (moins de 4 mois, moins de 20 000 joueurs, hors pics suspects) :',
     ...(l.length
@@ -174,7 +175,7 @@ function tendances(radar: Radar, mot: string | undefined, n: number): string {
       : ['(aucun pour l’instant : l’historique est peut-être trop court)']),
   ];
   if (!mot) {
-    const montent = radar.themesQuiMontent(10);
+    const montent = await radar.themesQuiMontent(10);
     if (montent.length)
       p.push(
         '',
@@ -187,13 +188,13 @@ function tendances(radar: Radar, mot: string | undefined, n: number): string {
   }
   if (themes.length)
     p.push('', 'Thèmes suivis par l’utilisateur :', ...themes.map((t) => `- ${t.mot} : ${t.jeux} jeux, ${nombre(t.joueurs)} joueurs, ${fois(t.ratio)} depuis l’ajout, ${t.nouveaux} nouveaux jeux`));
-  p.push('', historique(radar));
+  p.push('', await historique(radar));
   return p.join('\n');
 }
 
 const MOTS_INTERDITS = /roblox|blox|robux|free\s*robux|admin|hack|exploit/i;
 
-async function noms(radar: Radar, liste: string[]): Promise<string> {
+async function noms(radar: RadarDistant, liste: string[]): Promise<string> {
   const p: string[] = ['Noms vérifiés dans la recherche Roblox (1 page = 40 jeux par nom) :'];
   for (const brut of liste.slice(0, 20)) {
     const nom = brut.trim();
@@ -215,7 +216,7 @@ async function noms(radar: Radar, liste: string[]): Promise<string> {
   return p.join('\n');
 }
 
-export async function marcheRoblox(radar: Radar | null, d: DemandeMarche): Promise<string> {
+export async function marcheRoblox(radar: RadarDistant | null, d: DemandeMarche): Promise<string> {
   if (!radar) throw new Error('Le radar de Lupo n’a pas pu ouvrir sa base : marche_roblox est indisponible (voir le journal d’erreurs).');
   const n = Math.max(5, Math.min(50, Math.round(d.nombre ?? 25)));
   switch (d.action) {

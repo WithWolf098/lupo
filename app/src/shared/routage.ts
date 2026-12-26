@@ -86,6 +86,38 @@ export function effortDe(texte: string): EffortAuto {
   return '';
 }
 
+// ---------- ChatGPT (conseiller) : pas de voie rapide, seulement l'effort. Son niveau habituel est déjà faible : on monte surtout. ----------
+
+// Pas satisfait, ou veut plus de profondeur → un niveau au-dessus du message précédent.
+const INSISTE =
+  /\b(?:reflechis|approfondis|approfondir|creuse|creuser|plus en detail|tu te trompes|tu t'es trompe|c'est faux|pas convaincu|pas d'accord|marche toujours pas|think harder|dig deeper|go deeper|you're wrong|that's wrong|not convinced|still not working)\b/;
+// Suite courte (« oui », « continue ») → même effort que le message précédent.
+const SUITE = /^(?:oui|non|ok|okay|ouais|vas-y|vas y|go|d'accord|parfait|merci|yes|no|sure|thanks|go ahead)\b.{0,30}$|^(?:continue|reprends)\b/;
+const BREF = /\b(?:vite fait|en bref|rapidement|en une phrase|en deux mots|reponse courte|briefly|quickly|in short|short answer)\b/;
+const DEFINITION =
+  /^(?:c'est quoi|c est quoi|qu'est-ce qu'(?:un|une)\b|que veut dire|ca veut dire quoi|que signifie|traduis|what is an?\b|what does .* mean|translate)/;
+const CONSEIL_DUR =
+  /\b(?:plan|planifie|planifier|architecture|refonte|strategie|feuille de route|roadmap|audit|equilibre|equilibrer|equilibrage|economie|bug|bugs|exploit|securite|datastore|sauvegarde|migration|strategy|balance|balancing|economy|security|save data)\b/;
+const CONSEIL =
+  /\b(?:analyse|analyser|critique|critiquer|avis|penses|conseil|conseils|conseilles|compare|comparer|idee|idees|propose|ameliore|ameliorer|pourquoi|comment|retention|monetisation|stats|statistiques|joueurs|prix|interface|miniature|erreur|erreurs|lag|marche pas|analyze|review|opinion|think|advice|idea|ideas|suggest|improve|why|how|monetization|players|price|pricing|thumbnail|errors?)\b/;
+
+/**
+ * Effort d'un message à ChatGPT ('' = niveau habituel du modèle). Jamais au-dessus d'« élevé » : plus haut = choix de l'utilisateur.
+ * `bouton` : demande toute prête (Statistiques, critique d'idée…) ; `precedent` : effort automatique du message d'avant.
+ */
+export function effortChatgpt(texte: string, o: { bouton?: boolean; jointes?: boolean; precedent?: string } = {}): { effort: 'low' | 'medium' | 'high' | ''; raison: string } {
+  if (o.bouton) return { effort: 'medium', raison: 'analyse du jeu' };
+  const s = sansAccents(texte.trim().toLowerCase()).replace(/[’`]/g, "'");
+  const avant = o.precedent === 'low' || o.precedent === 'medium' || o.precedent === 'high' ? o.precedent : '';
+  if (INSISTE.test(s)) return { effort: avant === 'low' ? 'medium' : 'high', raison: 'tu demandes d’aller plus loin' };
+  if (SUITE.test(s)) return { effort: avant, raison: 'suite du message précédent' };
+  if (BREF.test(s)) return { effort: 'low', raison: 'réponse courte demandée' };
+  if (s.length <= 120 && !o.jointes && DEFINITION.test(s) && !PROJET.test(s)) return { effort: 'low', raison: 'question simple' };
+  if (CONSEIL_DUR.test(s)) return { effort: 'high', raison: 'sujet qui demande de la réflexion' };
+  if (o.jointes || s.length > 300 || CONSEIL.test(s)) return { effort: 'medium', raison: 'analyse ou conseil' };
+  return { effort: '', raison: '' };
+}
+
 /**
  * Règles fixes. `null` = cas flou (à classer par Haiku).
  * Dans le doute, l'agent : une erreur de route coûte un peu d'argent, pas la qualité.

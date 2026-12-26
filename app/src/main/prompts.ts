@@ -12,13 +12,15 @@ import type { Style3D } from '../shared/api';
 
 export type GenrePrompt = 'image' | 'retouche' | 'modele' | 'effet' | 'musique';
 /** À quoi sert l'image (change le cadrage et les règles). */
-export type UsageImage = 'icone' | 'miniature' | 'interface' | 'texture' | 'image';
+export type UsageImage = 'icone' | 'miniature' | 'interface' | 'texture' | 'image' | 'maquette' | 'planche';
 
 export interface ContextePrompt {
   genre: GenrePrompt;
   /** Dossier du projet : DA, forme, genre du jeu. */
   projet?: string;
   usage?: UsageImage;
+  /** Style 3D à la place de celui du jeu (choisi pour ce modèle). */
+  forme?: Style3D;
   format?: 'carre' | 'paysage' | 'portrait' | 'miniature';
   transparent?: boolean;
   /** Effet / musique : durée voulue (s). */
@@ -64,6 +66,10 @@ const USAGES: Record<UsageImage, string> = {
     'GAME UI ELEMENT (button, frame, panel, bar): flat front view without perspective, clean crisp edges, empty space where the game will draw its own text, no letters or numbers.',
   texture: 'SEAMLESS TEXTURE: tileable on all four edges, flat top-down view, even lighting with no cast shadows, no objects, no perspective, no text.',
   image: 'Game art for a Roblox game.',
+  maquette:
+    'UI MOCKUP of one Roblox game screen, used as a reference to rebuild it as real UI: straight front view of the screen, no perspective, no device frame, no hands. The requested window, menu or HUD is fully visible and large, over a simple dimmed game background. Clean flat panels with clear edges, aligned grid, even spacing, big buttons, few elements, each icon separate from the others and not overlapping. Short readable labels are wanted: keep the exact texts of the request, never list text under "Avoid".',
+  planche:
+    '3D MODEL REFERENCE SHEET, used to model the object in Blender: the SAME single object shown 4 times in a 2x2 grid: front view (top left), side view (top right), back view (bottom left), three-quarter view (bottom right). Front, side and back are straight orthographic views at the same scale and aligned; identical shapes, proportions, parts and colors in the 4 views. Plain light grey background, even neutral lighting, flat solid colors, clear silhouettes, simple shapes that can be modeled with few polygons. The object only: no scenery, no cast shadow, no text, no labels, no arrows. This replaces any other framing rule.',
 };
 
 const SYSTEME = `You rewrite requests into prompts for generative tools used to make assets of a Roblox game. You answer with the final prompt only: no preamble, no quotes around it, no markdown, no explanation.
@@ -114,11 +120,12 @@ export function texteContexte(c: ContextePrompt): string {
   // Retouche : l'image de départ porte déjà le style ; la DA ferait décrire une image que Haiku ne voit pas.
   if (c.projet && c.genre !== 'retouche') {
     const da = daDuProjet(c.projet);
-    if (da.forme) {
-      if (c.genre === 'modele') l.push(`Art direction (shape): ${FORME_MESHY[da.forme]}.`);
+    const forme = c.forme ?? da.forme;
+    if (forme) {
+      if (c.genre === 'modele') l.push(`Art direction (shape): ${FORME_MESHY[forme]}.`);
       else if (c.genre === 'image') {
-        l.push(`Art direction (shape): ${FORME_IMAGE[da.forme]}.`);
-        if (c.usage === 'interface') l.push(`UI style of the game: ${REGLES_FORME[da.forme].interface}.`);
+        l.push(`Art direction (shape): ${FORME_IMAGE[forme]}.`);
+        if (c.usage === 'interface' || c.usage === 'maquette') l.push(`UI style of the game: ${REGLES_FORME[forme].interface}.`);
       }
     }
     if (da.theme) l.push(`Game theme: ${da.theme}.`);
@@ -167,7 +174,9 @@ export function nettoyerReponse(r: string, genre: GenrePrompt): string {
  */
 export async function ameliorerPrompt(texte: string, c: ContextePrompt, o: { brut?: boolean; signal?: AbortSignal } = {}): Promise<PromptEnvoye> {
   const da = c.genre === 'image' || c.genre === 'modele' ? ligneDaSimple(c.projet) : '';
-  const telQuel = (note?: string): PromptEnvoye => ({ prompt: da && !texte.includes(da) ? `${texte}\n${da}` : texte, ameliore: false, note });
+  // Maquette / planche : sans leurs règles, l'image ne sert à rien → ajoutées même quand la demande part telle quelle.
+  const regles = c.genre === 'image' && (c.usage === 'maquette' || c.usage === 'planche') ? texteContexte(c) : '';
+  const telQuel = (note?: string): PromptEnvoye => ({ prompt: [texte, da && !texte.includes(da) ? da : '', regles].filter(Boolean).join('\n'), ameliore: false, note });
   if (!texte.trim()) return telQuel();
   if (o.brut) return telQuel('envoyé tel quel (brut)');
   if (!ameliorationActive()) return telQuel('amélioration coupée dans les Réglages');

@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import type { CoupDeCoeur, CoupsDeCoeurRadar, CreateurRadar, Langue, LigneRadar } from '../shared/api';
 import { demanderHaiku } from './claude';
 import { binaireClaude, envClaude } from './compteClaude';
-import type { Radar } from './radar';
+import type { RadarDistant } from './radarClient';
 
 /**
  * Onglet « Coup de cœur » du Radar : top 50 des jeux sur lesquels surfer.
@@ -128,7 +128,7 @@ export class CoupsDeCoeur {
 
   constructor(
     private readonly dossier: string,
-    private readonly radar: () => Radar,
+    private readonly radar: () => RadarDistant,
   ) {
     this.fichier = path.join(dossier, 'coups-de-coeur.json');
   }
@@ -143,8 +143,8 @@ export class CoupsDeCoeur {
   }
 
   /** Le top avec les chiffres les plus récents de chaque jeu (un jeu que le radar ne connaît plus est retiré). */
-  private versRadar(f: Fichier): CoupsDeCoeurRadar {
-    const parId = new Map(this.radar().lignes(f.jeux.map((j) => j.id)).map((l) => [l.id, l]));
+  private async versRadar(f: Fichier): Promise<CoupsDeCoeurRadar> {
+    const parId = new Map((await this.radar().lignes(f.jeux.map((j) => j.id))).map((l) => [l.id, l]));
     const jeux = f.jeux.flatMap((j) => {
       const ligne = parId.get(j.id);
       return ligne ? [{ ligne, rang: j.rang, raison: j.raison, facilite: j.facilite }] : [];
@@ -164,7 +164,7 @@ export class CoupsDeCoeur {
 
   private async calculer(langue: Langue): Promise<CoupsDeCoeurRadar> {
     const radar = this.radar();
-    const candidats = candidatsCoupDeCoeur(radar.liste(), radar.createurs());
+    const candidats = candidatsCoupDeCoeur(await radar.liste(), await radar.createurs());
     if (candidats.length < 10)
       throw new Error('Pas encore assez de jeux qui montent dans le radar : il lui faut quelques jours de relevés. Réessaie plus tard.');
     // Descriptions publiques (gratuit) : aide Haiku à juger le concept.

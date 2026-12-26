@@ -52,14 +52,15 @@ export function brancherIpcReglages(): void {
   h('memoire:ecrireGlobale', (_e, lignes: unknown) =>
     ecrireMemoireGlobale(Array.isArray(lignes) ? lignes.filter((l): l is string => typeof l === 'string') : []),
   );
-  h('reglages:skill', (_e, id: string, actif: boolean) => {
+  h('reglages:skill', (_e, id: string, actif: boolean, pour?: 'chatgpt') => {
     const r = lireReglagesFichier();
-    const desactives = new Set(r.skillsDesactives ?? []);
+    const champ = pour === 'chatgpt' ? 'skillsDesactivesChatgpt' : 'skillsDesactives';
+    const desactives = new Set(r[champ] ?? []);
     if (actif) desactives.delete(id);
     else desactives.add(id);
-    r.skillsDesactives = [...desactives];
+    r[champ] = [...desactives];
     ecrireReglagesFichier(r);
-    etat.pluginSkills = preparerPluginSkills(r.skillsDesactives); // pour les prochains agents
+    if (champ === 'skillsDesactives') etat.pluginSkills = preparerPluginSkills(r.skillsDesactives); // pour les prochains agents
     return reglagesPublics(r);
   });
 

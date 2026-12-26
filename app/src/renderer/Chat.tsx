@@ -3,9 +3,13 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { MIME_ASSET, NOMS_STYLES_3D, THEMES_DA } from '../shared/api';
-import type { AssetGlisse, AssetJoint, ImageJointe, InfoConversation, ChoixStyle3D, ModeExemple, ModePermission, Projet, Question, ReponseAsset, ReservationStudio, Style3D, TypeAsset } from '../shared/api';
+import type { AssetGlisse, AssetJoint, ImageJointe, InfoConversation, ChoixStyle3D, ModeExemple, ModePermission, Projet, Question, ReponseAsset, ReservationStudio, SourceExemple, Style3D, TypeAsset } from '../shared/api';
 import { api, messageErreur, nomDe } from './api';
-import { type Agent, type Element, type Etat, enAttente, etatDe, nomAgent, useAgent, useAgents, useMagasin } from './agents';
+import { type Agent, type Element, type Etat, enAttente, etatDe, nomAgent, nomIa, useAgent, useAgents, useMagasin } from './agents';
+import { changerMaquette, dessinerMaquette, useMaquette } from './maquettes';
+import { BoutonConfier } from './BoutonConfier';
+import { critiquerIdee, envoyerAClaude } from './demandesAgent';
+import { CarteChatgpt, LigneAbonnement, useChatgptPret, useCompteChatgpt, useModelesChatgpt } from './Chatgpt';
 import { SEUIL_FROID, dureeCache, estimer, formatCout, formatTokens, formatTokensCourt, seuilLong } from './couts';
 import { useReservationStudio } from './reservationStudio';
 import { cleBrouillon, ecrireBrouillonAgent, lireBrouillon, type ImageBrouillon } from './brouillons';
@@ -15,6 +19,7 @@ import { ouvrirPalette } from './commandes';
 import { t, tn, langueActuelle } from './i18n';
 import { usePrefs } from './prefs';
 import {
+  IAlerte,
   IAppareil,
   IBulle,
   ICode,
@@ -28,13 +33,18 @@ import {
   IFichiers,
   IFleche,
   IGlobe,
+  IAgrandir,
+  IEpingle,
+  IReduire,
   IHistorique,
   IImage,
   IListe,
   ILoupe,
   IOeil,
   IOutil,
+  IRadar,
   ISon,
+  IStats,
   IStop,
   ISync,
   ITerminal,
@@ -104,6 +114,8 @@ const EFFORTS = [
   { id: 'max', nom: 'Maximum' },
 ];
 
+const NOMS_EFFORT: Record<string, string> = { ...Object.fromEntries(EFFORTS.map((x) => [x.id, x.nom])), minimal: 'Minimal', ultra: 'Ultra' };
+
 /** Menu modèle + effort (comme dans VS Code). */
 function MenuModele({ agent, magasin, auto }: { agent: Agent; magasin: ReturnType<typeof useMagasin>; auto: boolean }) {
   const [ouvert, setOuvert] = useState(false);
@@ -116,9 +128,14 @@ function MenuModele({ agent, magasin, auto }: { agent: Agent; magasin: ReturnTyp
     window.addEventListener('pointerdown', fermer);
     return () => window.removeEventListener('pointerdown', fermer);
   }, [ouvert]);
-  const modele = MODELES.find((m) => m.id === agent.modele) ?? MODELES[0];
-  const effort = EFFORTS.find((x) => x.id === agent.effort);
-  const rang = EFFORTS.findIndex((x) => x.id === agent.effort);
+  const deChatgpt = useModelesChatgpt();
+  const modeles = agent.fournisseur ? [MODELES[0], ...deChatgpt] : MODELES;
+  const modele = modeles.find((m) => m.id === agent.modele) ?? { ...MODELES[0], ...(agent.modele ? { nom: agent.modele } : {}) };
+  // ChatGPT : les niveaux d'effort dépendent du modèle.
+  const niveaux = agent.fournisseur ? (deChatgpt.find((m) => m.id === agent.modele) ?? deChatgpt[0])?.efforts : undefined;
+  const efforts = niveaux?.length ? niveaux.map((id) => ({ id, nom: NOMS_EFFORT[id] ?? id })) : EFFORTS.slice(0, agent.fournisseur ? 3 : undefined);
+  const effort = efforts.find((x) => x.id === agent.effort);
+  const rang = efforts.findIndex((x) => x.id === agent.effort);
   return (
     <div className="menu-modele" ref={racine}>
       <button className="menu-modele-bouton" onClick={() => setOuvert((v) => !v)}>
@@ -128,7 +145,7 @@ function MenuModele({ agent, magasin, auto }: { agent: Agent; magasin: ReturnTyp
       {ouvert && (
         <div className="menu-modele-liste">
           <div className="menu-modele-titre">{t('Choisir un modèle')}</div>
-          {MODELES.map((m) => (
+          {modeles.map((m) => (
             <button key={m.id} className={`menu-modele-ligne ${m.id === agent.modele ? 'actif' : ''}`} onClick={() => magasin.changerModele(agent.id, m.id)}>
               <span>
                 <b>{t(m.nom)}</b>
@@ -142,7 +159,7 @@ function MenuModele({ agent, magasin, auto }: { agent: Agent; magasin: ReturnTyp
               {t('Effort')} <small>({effort ? t(effort.nom) : auto ? t('auto, d’après chaque message') : t('Par défaut')})</small>
             </span>
             <span className="menu-modele-points">
-              {EFFORTS.map((x, i) => (
+              {efforts.map((x, i) => (
                 <button
                   key={x.id}
                   title={t(x.nom)}
@@ -182,6 +199,17 @@ function BoutonCopier({ texte }: { texte: string }) {
     <button className={`bouton-copier ${copie ? 'copie' : ''}`} title={nom} aria-label={nom} onClick={() => void api.copier(texte).then(() => setCopie(true))}>
       {copie ? <ICoche width={11} height={11} /> : <ICopier width={11} height={11} />}
     </button>
+  );
+}
+
+/** Sous une réponse de Claude : ChatGPT en cherche les défauts (visible au survol, si ChatGPT est connecté). */
+function BoutonCritique({ onClick }: { onClick: () => void }) {
+  return (
+    <span className="actions-ia ia-chatgpt">
+      <button className="bouton-ia" title={t('ChatGPT cherche les défauts de cette réponse, sans rien modifier')} onClick={onClick}>
+        {t('Critique cette idée')}
+      </button>
+    </span>
   );
 }
 
@@ -297,6 +325,28 @@ function decrireBrut(nom: string, e: Record<string, unknown>): Description {
       return { icone: i(IOeil), verbe: 'Vérification', enCours: 'regarde l’effet', detail: nomDe(chaine(e.fichier)) };
     case 'mcp__logiciel__voir_cinematique':
       return { icone: i(IOeil), verbe: 'Vérification', enCours: 'regarde la cinématique', detail: nomDe(chaine(e.fichier)) };
+    case 'mcp__logiciel__stats_jeu':
+      return { icone: i(IStats), verbe: 'Statistiques', enCours: 'lit les chiffres du jeu', detail: typeof e.jours === 'number' ? t('{n} jours', { n: e.jours }) : '' };
+    case 'mcp__logiciel__pubs_miniatures':
+      return { icone: i(IImage), verbe: 'Pubs et miniatures', enCours: 'regarde tes miniatures et tes pubs', detail: chaine(e.image) };
+    case 'mcp__logiciel__erreurs_joueurs':
+      return { icone: i(IAlerte), verbe: 'Erreurs des joueurs', enCours: 'regarde les erreurs des joueurs', detail: e.action === 'retirer' ? chaine(e.note) : '' };
+    case 'mcp__logiciel__marche_roblox':
+      return {
+        icone: i(IRadar),
+        verbe: 'Marché Roblox',
+        enCours: 'regarde le marché Roblox',
+        detail: chaine(e.texte) || chaine(e.jeu) || (Array.isArray(e.noms) ? e.noms.join(', ') : '') || (e.action === 'tendances' ? 'tendances' : ''),
+      };
+    case 'mcp__logiciel__videos_youtube':
+      return {
+        icone: i(ILecture),
+        verbe: 'YouTube',
+        enCours: e.action === 'chercher' ? 'cherche des vidéos' : 'regarde une vidéo',
+        detail: chaine(e.texte) || chaine(e.video),
+      };
+    case 'mcp__logiciel__voir_inspirations':
+      return { icone: i(IImage), verbe: 'Inspirations', enCours: 'regarde tes inspirations', detail: chaine(e.texte) };
     case 'mcp__logiciel__retenir':
       return { icone: i(IBulle), verbe: e.portee === 'partout' ? 'Mémoire (tous les projets)' : 'Mémoire', enCours: 'retient', detail: chaine(e.texte) };
     case 'mcp__logiciel__oublier':
@@ -577,7 +627,8 @@ function LigneActivite({ agent, attendStudio }: { agent: Agent; attendStudio?: s
   const s = Math.max(0, Math.round((Date.now() - agent.debut) / 1000));
   const etat = etatDe(agent);
 
-  let texte = t('Claude réfléchit…');
+  const ia = nomIa(agent);
+  let texte = t('{ia} réfléchit…', { ia });
   let classe = '';
   if (agent.routage) {
     texte = t('Lupo choisit : réponse rapide ou agent complet…');
@@ -592,7 +643,7 @@ function LigneActivite({ agent, attendStudio }: { agent: Agent; attendStudio?: s
     const outil = [...agent.elements].reverse().find((x): x is Extract<Element, { k: 'outil' }> => x.k === 'outil');
     if (outil && outil.resultat === undefined) {
       const d = decrire(outil.nom, outil.entree);
-      texte = `Claude ${d.enCours}${d.detail ? ` ${d.detail}` : ''}…${outil.progres ? ` · ${outil.progres}` : ''}`;
+      texte = `${ia} ${d.enCours}${d.detail ? ` ${d.detail}` : ''}…${outil.progres ? ` · ${outil.progres}` : ''}`;
       if (d.externe) classe = 'externe';
     }
   }
@@ -603,6 +654,37 @@ function LigneActivite({ agent, attendStudio }: { agent: Agent; attendStudio?: s
       <span className="attenue">{t('({s} s · Échap pour arrêter)', { s })}</span>
     </div>
   );
+}
+
+/** Une ligne pour la carte d'un agent (mode Focus) : ce qu'il demande, ce qu'il fait, ou la dernière chose dite. */
+export function resumeAgent(agent: Agent): string {
+  if (agent.routage) return t('Lupo choisit : réponse rapide ou agent complet…');
+  for (const x of agent.elements) {
+    if (!('demande' in x) || x.statut) continue;
+    if (x.k === 'question') return x.questions[0]?.question ?? '';
+    if (x.k === 'choix') return x.question;
+    if (x.k === 'validation') return t('Asset à valider : {nom}', { nom: x.nom });
+    if (x.k === 'permission') {
+      const d = decrire(x.outil, x.entree);
+      return t('Autoriser : {action}', { action: `${d.verbe} ${d.detail}`.trim() });
+    }
+    return t('En attente de ta réponse…');
+  }
+  for (const x of agent.elements.toReversed()) {
+    if (x.k === 'outil' && x.resultat === undefined && agent.enCours) {
+      const d = decrire(x.nom, x.entree);
+      return `${nomIa(agent)} ${d.enCours} ${d.detail}`.trim();
+    }
+    if (x.k === 'info' && x.erreur) return x.texte;
+    if (x.k === 'user') return t('Toi : {texte}', { texte: x.texte.trim().split('\n')[0] });
+    if (x.k === 'texte' || x.k === 'rapide') {
+      // Dernière ligne écrite, sans les marques Markdown (ni les lignes de code ou de tableau vides de sens).
+      const lignes = x.texte.split('\n').map((l) => l.replace(/^[\s>#|*+-]+/, '').replace(/[*`|]+/g, '').trim());
+      const derniere = lignes.findLast((l) => /[\p{L}\p{N}]/u.test(l));
+      if (derniere) return derniere;
+    }
+  }
+  return '';
 }
 
 /** Avant le premier message, la session n'a pas encore donné sa liste : quelques commandes courantes. */
@@ -634,11 +716,17 @@ interface Props {
   projet: Projet;
   actif?: boolean;
   compact?: boolean;
+  /** Ce chat occupe toute la section ; bouton affiché si `onAgrandir` est donné. */
+  agrandi?: boolean;
+  onAgrandir?: () => void;
+  /** Mode Focus : ce chat garde sa place ; bouton affiché si `onEpingler` est donné. */
+  epingle?: boolean;
+  onEpingler?: () => void;
   onActiver?: () => void;
   onOuvrirFichier: (c: string) => void;
 }
 
-export function PanneauAgent({ agentId, projet, actif, compact, onActiver, onOuvrirFichier }: Props) {
+export function PanneauAgent({ agentId, projet, actif, compact, agrandi, onAgrandir, epingle, onEpingler, onActiver, onOuvrirFichier }: Props) {
   const agent = useAgent(agentId);
   const magasin = useMagasin();
   const { diffusion, brouillon } = useAgents();
@@ -676,6 +764,12 @@ export function PanneauAgent({ agentId, projet, actif, compact, onActiver, onOuv
   const [survol, setSurvol] = useState(false);
   const reservation = useReservationStudio(projet.chemin);
   const { agents } = useAgents();
+  const chatgpt = agent?.fournisseur === 'chatgpt';
+  const compteChatgpt = useCompteChatgpt(chatgpt);
+  const chatgptPret = useChatgptPret();
+  /** Demande de l'utilisateur à laquelle répond l'élément `i`. */
+  const questionAvant = (i: number) => agent?.elements.slice(0, i).findLast((x) => x.k === 'user')?.texte;
+  const aConnecter = chatgpt && !!compteChatgpt && !(compteChatgpt.codex && compteChatgpt.connecte);
 
   async function joindre(liste: File[]) {
     setErreurJointe('');
@@ -745,6 +839,7 @@ export function PanneauAgent({ agentId, projet, actif, compact, onActiver, onOuv
   async function envoyer() {
     const texte = saisie.trim();
     if (!texte && !images.length && !fichiers.length && !assetsJoints.length) return;
+    if (aConnecter && !diffusion) return;
     // Au travail : envoyé quand même, Claude le lit entre deux étapes (pas de commande « / » au milieu d'un tour).
     if (!diffusion && agent!.enCours && /^\/\S/.test(texte)) return;
     // Les assets de la bibliothèque sont copiés dans le projet (assets/<Type>/) avant l'envoi.
@@ -766,7 +861,7 @@ export function PanneauAgent({ agentId, projet, actif, compact, onActiver, onOuv
     setPlusEffort(false);
     void magasin.envoyer(agentId, texte, jointes, { router: true, plusEffort });
   }
-  const peutEnvoyer = !!saisie.trim() || images.length > 0 || fichiers.length > 0 || assetsJoints.length > 0;
+  const peutEnvoyer = (!aConnecter || diffusion) && (!!saisie.trim() || images.length > 0 || fichiers.length > 0 || assetsJoints.length > 0);
 
   const modeActuel = MODES.find((m) => m.id === agent.mode)!;
 
@@ -775,7 +870,7 @@ export function PanneauAgent({ agentId, projet, actif, compact, onActiver, onOuv
   const suggestionsCmd =
     requeteCmd === undefined || cmdFermee
       ? []
-      : [...new Set([...(agent.commandes.length ? agent.commandes : COMMANDES_DEFAUT), 'clear'])]
+      : [...new Set([...(agent.commandes.length ? agent.commandes : chatgpt ? [] : COMMANDES_DEFAUT), 'clear'])]
           .filter((c) => c.toLowerCase().includes(requeteCmd.toLowerCase()))
           .sort((a, b) => Number(b.toLowerCase().startsWith(requeteCmd.toLowerCase())) - Number(a.toLowerCase().startsWith(requeteCmd.toLowerCase())))
           .slice(0, 8);
@@ -786,7 +881,7 @@ export function PanneauAgent({ agentId, projet, actif, compact, onActiver, onOuv
   };
 
   return (
-    <div className={`panneau-agent ${actif ? 'actif' : ''} ${compact ? 'compact' : ''} etat-${etat}`} onMouseDown={onActiver}>
+    <div className={`panneau-agent ${chatgpt ? 'ia-chatgpt' : ''} ${actif ? 'actif' : ''} ${compact ? 'compact' : ''} etat-${etat}`} onMouseDown={onActiver}>
       <div className="agent-tete">
         <button
           className={`bouton-icone bouton-historique ${historique ? 'allume' : ''}`}
@@ -795,7 +890,7 @@ export function PanneauAgent({ agentId, projet, actif, compact, onActiver, onOuv
         >
           <IHistorique width={15} height={15} />
         </button>
-        <span className="agent-nom">Claude #{agent.numero}</span>
+        <span className="agent-nom">{nomAgent(agent)}</span>
         {agent.role && (
           <span className="agent-role" title={agent.role.consigne ? `${agent.role.nom} : ${agent.role.consigne}` : agent.role.nom}>
             {agent.role.nom}
@@ -805,9 +900,29 @@ export function PanneauAgent({ agentId, projet, actif, compact, onActiver, onOuv
           {agent.titre || t('Nouvelle conversation')}
         </span>
         <PastilleEtat etat={etat} />
-        <MinuteurCache agent={agent} />
+        {!chatgpt && <MinuteurCache agent={agent} />}
         <BadgeStudio agentId={agentId} reservation={reservation} agents={agents} />
         <span className="pousse" />
+        {onEpingler && (
+          <button
+            className={`bouton-icone ${epingle ? 'allume' : ''}`}
+            title={epingle ? t('Ne plus garder ce chat affiché') : t('Garder ce chat affiché : les cartes s’ouvrent à l’autre place')}
+            aria-pressed={!!epingle}
+            onClick={onEpingler}
+          >
+            <IEpingle width={14} height={14} />
+          </button>
+        )}
+        {onAgrandir && (
+          <button
+            className={`bouton-icone ${agrandi ? 'allume' : ''}`}
+            title={agrandi ? t('Quitter l’agrandissement (Ctrl+Maj+F)') : t('Agrandir ce chat (Ctrl+Maj+F)')}
+            aria-pressed={!!agrandi}
+            onClick={onAgrandir}
+          >
+            {agrandi ? <IReduire width={14} height={14} /> : <IAgrandir width={14} height={14} />}
+          </button>
+        )}
         <button
           className="bouton-icone"
           title={agent.elements.length ? t('Nouvelle conversation (celle-ci reste dans l’historique)') : t('La conversation est déjà vide')}
@@ -837,11 +952,16 @@ export function PanneauAgent({ agentId, projet, actif, compact, onActiver, onOuv
           <div className="chat-vide">
             <IBulle width={32} height={32} />
             <p>
-              {t('Que veux-tu construire dans')} <strong>{projet.nom}</strong> ?
+              {chatgpt ? t('Parle à ChatGPT de') : t('Que veux-tu construire dans')} <strong>{projet.nom}</strong>
+              {chatgpt ? '' : ' ?'}
             </p>
+            {chatgpt && <p className="aide">{t('Il conseille, lit le projet et complète sa mémoire. Claude reste celui qui code.')}</p>}
             {!compact && (
               <div className="suggestions">
-                {[t('Explique-moi la structure de ce projet'), t('Ajoute un leaderboard avec des pièces'), t('Crée un pet qui suit le joueur')].map((s) => (
+                {(chatgpt
+                  ? [t('Quels sont les points faibles de ce jeu ?'), t('Aide-moi à équilibrer les prix et les gains'), t('Des idées pour que les joueurs reviennent demain'), t('Critique cette idée : ')]
+                  : [t('Explique-moi la structure de ce projet'), t('Ajoute un leaderboard avec des pièces'), t('Crée un pet qui suit le joueur')]
+                ).map((s) => (
                   <button
                     key={s}
                     className="suggestion"
@@ -865,7 +985,7 @@ export function PanneauAgent({ agentId, projet, actif, compact, onActiver, onOuv
                 <div
                   key={x.id}
                   className={`msg-user ${x.fiche ? 'msg-fiche' : ''} ${x.pendant ? 'msg-pendant' : ''}`}
-                  title={x.pendant ? t('Envoyé pendant que Claude travaillait : il le lit dès qu’il peut, sans s’arrêter') : undefined}
+                  title={x.pendant ? t('Envoyé pendant que {ia} travaillait : il le lit dès qu’il peut, sans s’arrêter', { ia: nomIa(agent) }) : undefined}
                 >
                   {x.images?.length || x.fichiers?.length ? (
                     <div className="msg-jointes">
@@ -915,24 +1035,31 @@ export function PanneauAgent({ agentId, projet, actif, compact, onActiver, onOuv
                     )}
                   </div>
                   <BoutonCopier texte={x.texte} />
+                  {chatgptPret && <BoutonCritique onClick={() => critiquerIdee(projet.chemin, agent, x.texte, x.question)} />}
                 </div>
               );
             case 'texte': {
               // « Repartir d'ici » : sur la réponse finale d'un tour terminé normalement, pas le dernier.
               const suivant = agent.elements[i + 1];
-              const repartir =
-                !!x.uuid &&
-                !!agent.sessionId &&
-                !agent.enCours &&
-                !agent.fiche &&
-                suivant?.k === 'info' &&
-                !suivant.erreur &&
-                !suivant.reprise &&
-                i + 2 < agent.elements.length;
+              const finale = suivant?.k === 'info' && !suivant.erreur && !suivant.reprise && !!x.texte.trim();
+              const repartir = !!x.uuid && !!agent.sessionId && !agent.enCours && !agent.fiche && finale && i + 2 < agent.elements.length;
               return (
                 <div key={x.cle} className="msg-claude">
                   <div className="markdown" dangerouslySetInnerHTML={{ __html: md(x.texte) }} />
                   {x.texte.trim() && <BoutonCopier texte={x.texte} />}
+                  {finale && chatgpt && (
+                    <span className={`actions-ia ${i + 2 === agent.elements.length ? 'derniere' : ''}`}>
+                      <BoutonConfier
+                        projet={projet.chemin}
+                        className="bouton-ia"
+                        title={t('Claude vérifie cette réponse dans le vrai projet, puis la réalise')}
+                        onConfier={(dest) => envoyerAClaude(projet.chemin, agent, x.texte, dest)}
+                      >
+                        {t('Envoyer à Claude')}
+                      </BoutonConfier>
+                    </span>
+                  )}
+                  {finale && !chatgpt && chatgptPret && <BoutonCritique onClick={() => critiquerIdee(projet.chemin, agent, x.texte, questionAvant(i))} />}
                   {repartir && (
                     <button
                       className="bouton-repartir"
@@ -966,7 +1093,7 @@ export function PanneauAgent({ agentId, projet, actif, compact, onActiver, onOuv
             case 'choix':
               return <CarteChoix key={x.demande} el={x} choisir={(d, i) => magasin.choisir(agentId, d, i)} />;
             case 'exemples':
-              return <CarteExemples key={x.demande} el={x} repondre={(d, ex, mode, details, style) => magasin.repondreExemple(agentId, d, ex, mode, details, style)} />;
+              return <CarteExemples key={x.demande} projet={projet.chemin} el={x} repondre={(d, ex, mode, details, style) => magasin.repondreExemple(agentId, d, ex, mode, details, style)} />;
             case 'da':
               return <CarteDa key={x.demande} el={x} repondre={(r) => magasin.repondreDa(agentId, x.demande, r)} />;
             case 'validation':
@@ -1017,7 +1144,7 @@ export function PanneauAgent({ agentId, projet, actif, compact, onActiver, onOuv
         )}
       </div>
 
-      <BandeauContexte agent={agent} parCle={magasin.parCle} />
+      {!chatgpt && <BandeauContexte agent={agent} parCle={magasin.parCle} />}
       {agent.aEnvoyer && (
         <div className="en-file" title={agent.aEnvoyer.texte}>
           <IDiffuser width={13} height={13} />
@@ -1057,6 +1184,7 @@ export function PanneauAgent({ agentId, projet, actif, compact, onActiver, onOuv
           void joindre([...e.dataTransfer.files]);
         }}
       >
+        {aConnecter && <CarteChatgpt />}
         {(images.length > 0 || fichiers.length > 0 || assetsJoints.length > 0) && (
           <div className="jointes">
             {assetsJoints.map((g) => (
@@ -1117,8 +1245,10 @@ export function PanneauAgent({ agentId, projet, actif, compact, onActiver, onOuv
             diffusion
               ? t('Écrit dans tous les agents à la fois… (Entrée pour envoyer à tous)')
               : agent.enCours
-                ? t('Claude travaille… Écris-lui pour corriger le tir sans l’arrêter (Échap pour arrêter)')
-                : t('Demande quelque chose à Claude… (Entrée pour envoyer, / pour les commandes)')
+                ? t('{ia} travaille… Écris-lui pour corriger le tir sans l’arrêter (Échap pour arrêter)', { ia: nomIa(agent) })
+                : chatgpt
+                  ? t('Demande un avis à ChatGPT… (Entrée pour envoyer)')
+                  : t('Demande quelque chose à Claude… (Entrée pour envoyer, / pour les commandes)')
           }
           onChange={(e) => {
             setSaisie(e.target.value);
@@ -1205,15 +1335,21 @@ export function PanneauAgent({ agentId, projet, actif, compact, onActiver, onOuv
             </svg>
           </button>
           <BoutonMicro onTexte={inserer} aLaMain={aLaMain} />
-          <Choix value={agent.mode} title={t(modeActuel.aide)} onChange={(e) => magasin.changerMode(agentId, e.target.value as ModePermission)}>
-            {MODES.map((m) => (
-              <option key={m.id} value={m.id}>
-                {t(m.nom)}
-              </option>
-            ))}
-          </Choix>
+          {chatgpt ? (
+            <span className="badge-lecture" title={t('ChatGPT lit le projet et peut seulement ajouter des souvenirs à sa mémoire.')}>
+              {t('Lecture seule')}
+            </span>
+          ) : (
+            <Choix value={agent.mode} title={t(modeActuel.aide)} onChange={(e) => magasin.changerMode(agentId, e.target.value as ModePermission)}>
+              {MODES.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {t(m.nom)}
+                </option>
+              ))}
+            </Choix>
+          )}
           <MenuModele agent={agent} magasin={magasin} auto={routageAuto} />
-          {!diffusion && (
+          {!diffusion && !chatgpt && (
             <button
               className={`bouton-plus-effort ${plusEffort ? 'actif' : ''}`}
               aria-pressed={plusEffort}
@@ -1240,7 +1376,7 @@ export function PanneauAgent({ agentId, projet, actif, compact, onActiver, onOuv
           ) : (
             <button
               className="bouton-envoi"
-              title={agent.enCours ? t('Glisser ce message à Claude pendant qu’il travaille (Entrée)') : t('Envoyer (Entrée)')}
+              title={agent.enCours ? t('Glisser ce message à {ia} pendant qu’il travaille (Entrée)', { ia: nomIa(agent) }) : t('Envoyer (Entrée)')}
               disabled={!peutEnvoyer}
               onClick={envoyer}
             >
@@ -1248,6 +1384,7 @@ export function PanneauAgent({ agentId, projet, actif, compact, onActiver, onOuv
             </button>
           )}
         </div>
+        {chatgpt && !aConnecter && <LigneAbonnement quota={agent.quota} />}
       </div>
     </div>
   );
@@ -1439,7 +1576,7 @@ function PanneauHistorique({ agentId, onFermer }: { agentId: string; onFermer: (
             <button
               key={c.id}
               className={`historique-ligne ${a?.id === agentId ? 'courante' : ''} ${menu?.id === c.id ? 'menu-ouvert' : ''}`}
-              title={a && a.id !== agentId ? t('Ouverte dans Claude #{n}', { n: a.numero }) : c.titre}
+              title={a && a.id !== agentId ? t('Ouverte dans {nom}', { nom: nomAgent(a) }) : c.titre}
               onClick={() => {
                 void magasin.ouvrirConversation(agentId, c.id).catch((e) => setErreur(messageErreur(e)));
                 onFermer();
@@ -1458,6 +1595,7 @@ function PanneauHistorique({ agentId, onFermer }: { agentId: string; onFermer: (
                 </span>
               )}
               <span className="historique-infos">
+                {c.fournisseur === 'chatgpt' ? 'ChatGPT · ' : ''}
                 {a && <span className="historique-ouverte">#{a.numero}</span>}
                 {quand(c.modifie)} · {tn(c.messages, '{n} message', '{n} messages')}
               </span>
@@ -1735,14 +1873,22 @@ function CarteValidation({ el, projet }: { el: Extract<Element, { k: 'validation
   );
 }
 
+const SOURCES_EXEMPLES: [SourceExemple, string][] = [
+  ['images', 'Onglet Images'],
+  ['assets', 'Assets'],
+  ['inspirations', 'Inspirations'],
+];
+
 /**
  * Exemples des Inspirations avant de créer (outil chercher_exemples) : choisir un exemple puis copier / modifier / réutiliser.
  * Modèle 3D : rangée « Style du jeu » en vignettes la première fois (Studs proposé), ensuite une ligne « Style : … · Changer ».
  */
 function CarteExemples({
+  projet,
   el,
   repondre,
 }: {
+  projet: string;
   el: Extract<Element, { k: 'exemples' }>;
   repondre: (demande: string, exemple: string | null, mode: ModeExemple, details?: string, style?: ChoixStyle3D) => void;
 }) {
@@ -1755,9 +1901,19 @@ function CarteExemples({
   const [voirStyles, setVoirStyles] = useState(!el.style);
   const [ceModele, setCeModele] = useState(false);
   const [garderStyle, setGarderStyle] = useState(false);
-  const liste = autres ? [...el.duGenre, ...el.autres] : el.duGenre;
+  // Petits onglets : une source montre tous ses exemples (genre du jeu d'abord) ; « Tous » garde le tri par genre.
+  const [source, setSource] = useState<SourceExemple | 'tous'>('tous');
+  const tous = [...el.duGenre, ...el.autres];
+  const sources = SOURCES_EXEMPLES.map(([id, nom]) => ({ id, nom, n: tous.filter((o) => o.source === id).length })).filter((s) => s.n > 0);
+  const liste = source !== 'tous' ? tous.filter((o) => o.source === source) : autres ? tous : el.duGenre;
+  const changerSource = (s: SourceExemple | 'tous') => {
+    setSource(s);
+    setChoisi(null);
+  };
+  const maq = useMaquette(el.demande);
+  const [voirMaquette, setVoirMaquette] = useState(maq.enCours || maq.versions.length > 0);
   const aucunExemple = !el.duGenre.length && !el.autres.length;
-  const ex = [...el.duGenre, ...el.autres].find((o) => o.id === choisi);
+  const ex = tous.find((o) => o.id === choisi);
   const quoi = el.type === 'interface' ? t('interface') : t('modèle 3D');
   const nomStyle = t(NOMS_STYLES_3D[style]);
   const changeStyle = !!el.style && style !== el.style;
@@ -1777,7 +1933,7 @@ function CarteExemples({
     <div className="carte-demande carte-choix carte-exemples">
       <div className="carte-titre">
         <span className="point-info" />{' '}
-        {aucunExemple ? t('Avant de créer « {objet} » : quel style pour les modèles du jeu ?', { objet: el.objet }) : t('Avant de créer « {objet} » : partir d’un de tes exemples ?', { objet: el.objet })}
+        {aucunExemple ? (styles.length && !el.style ? t('Avant de créer « {objet} » : quel style pour les modèles du jeu ?', { objet: el.objet }) : t('Avant de créer « {objet} » : une maquette d’abord ?', { objet: el.objet })) : t('Avant de créer « {objet} » : partir d’un de tes exemples ?', { objet: el.objet })}
       </div>
       {styles.length > 0 &&
         (voirStyles ? (
@@ -1808,11 +1964,23 @@ function CarteExemples({
       {!aucunExemple && (
         <>
           <div className="aide">
-            {el.genre && !autres
+            {el.genre && !autres && source === 'tous'
               ? t('Exemples du genre {genre} ({quoi}). Choisis-en un, ou crée de zéro.', { genre: t(el.genre), quoi })
               : t('Tous tes exemples ({quoi}). Choisis-en un, ou crée de zéro.', { quoi })}
           </div>
-          <div className="vignettes-choix">
+          {sources.length > 1 && (
+            <div className="segments exemples-sources">
+              <button className={source === 'tous' ? 'actif' : ''} onClick={() => changerSource('tous')}>
+                {t('Tous')} <span className="nombre">{tous.length}</span>
+              </button>
+              {sources.map((s) => (
+                <button key={s.id} className={source === s.id ? 'actif' : ''} onClick={() => changerSource(s.id)}>
+                  {t(s.nom)} <span className="nombre">{s.n}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="vignettes-choix exemples-liste">
             {liste.map((o) => (
               <button key={o.id} className={`vignette-choix ${choisi === o.id ? 'choisie' : ''}`} title={o.note ?? o.nom} onClick={() => setChoisi(choisi === o.id ? null : o.id)}>
                 <span className="vignette-image">{o.image ? <img src={o.image} alt="" /> : <span className="icone-asset">💡</span>}</span>
@@ -1823,7 +1991,7 @@ function CarteExemples({
           </div>
         </>
       )}
-      {!autres && el.autres.length > 0 && (
+      {source === 'tous' && !autres && el.autres.length > 0 && (
         <button className="bouton fantome exemples-autres" onClick={() => setAutres(true)}>
           {t('Voir aussi les autres genres ({n})', { n: el.autres.length })}
         </button>
@@ -1864,9 +2032,154 @@ function CarteExemples({
           )}
         </div>
       )}
+      {el.maquette !== undefined &&
+        (voirMaquette && el.maquette ? (
+          <BlocMaquette
+            projet={projet}
+            el={el}
+            service={el.maquette}
+            style={styles.length ? style : undefined}
+            onUtiliser={(id) => envoyer(id, 'maquette')}
+            onFermer={() => setVoirMaquette(false)}
+          />
+        ) : (
+          <button
+            className="bouton generer"
+            disabled={!el.maquette}
+            title={
+              el.maquette
+                ? el.type === 'interface'
+                  ? t('{service} dessine l’écran d’après ta description, puis Claude le refait dans l’onglet Images', { service: el.maquette })
+                  : t('{service} dessine l’objet sous 4 vues d’après ta description, puis Claude le modélise', { service: el.maquette })
+                : t('Active ChatGPT, OpenAI ou Gemini dans Réglages → Services')
+            }
+            onClick={() => setVoirMaquette(true)}
+          >
+            ✨ {t('Créer une maquette')}
+          </button>
+        ))}
       <button className="bouton generer" onClick={() => envoyer(null, 'aucun')}>
-        ✨ {styles.length ? (aucunExemple ? t('Créer en {nom}', { nom: nomStyle }) : t('Aucun : crée de zéro en {nom}', { nom: nomStyle })) : t('Aucun : crée de zéro')}
+        {styles.length ? (aucunExemple ? t('Créer en {nom}', { nom: nomStyle }) : t('Aucun : crée de zéro en {nom}', { nom: nomStyle })) : aucunExemple ? t('Créer sans maquette') : t('Aucun : crée de zéro')}
       </button>
+    </div>
+  );
+}
+
+/** Maquette dessinée par une IA d'images : description → image → Utiliser, Refaire ou Corriger. */
+function BlocMaquette({
+  projet,
+  el,
+  service,
+  style,
+  onUtiliser,
+  onFermer,
+}: {
+  projet: string;
+  el: Extract<Element, { k: 'exemples' }>;
+  service: string;
+  style?: Style3D;
+  onUtiliser: (id: string) => void;
+  onFermer: () => void;
+}) {
+  const maq = useMaquette(el.demande);
+  const description = maq.description ?? el.objet;
+  const [corriger, setCorriger] = useState(false);
+  const [correction, setCorrection] = useState('');
+  const [grande, setGrande] = useState(false);
+  const [garder, setGarder] = useState(false);
+  const m = maq.versions[maq.vue];
+  const dessiner = (c?: string) => {
+    void dessinerMaquette(projet, el.demande, { type: el.type, description, style, ...(c && m ? { correction: c, depuis: m.id } : {}) });
+    setCorriger(false);
+    setCorrection('');
+  };
+  const utiliser = async () => {
+    if (garder)
+      try {
+        await api.garderMaquette(projet, m.id, { nom: el.objet, type: el.type, genre: el.genre });
+      } catch (e) {
+        changerMaquette(el.demande, { erreur: messageErreur(e) });
+        return;
+      }
+    onUtiliser(m.id);
+  };
+  return (
+    <div className="exemples-mode maquette">
+      <textarea
+        rows={3}
+        value={description}
+        disabled={maq.enCours}
+        aria-label={t('Description de la maquette')}
+        placeholder={t('Décris ce que tu veux voir (éléments, textes, couleurs…)')}
+        onChange={(e) => changerMaquette(el.demande, { description: e.target.value })}
+      />
+      {m && (
+        <button className={`maquette-image ${grande ? 'grande' : ''}`} onClick={() => setGrande((v) => !v)} title={grande ? t('Réduire') : t('Agrandir')}>
+          <img src={m.image} alt={t('Maquette de « {objet} »', { objet: el.objet })} />
+        </button>
+      )}
+      {maq.versions.length > 1 && (
+        <div className="segments">
+          {maq.versions.map((v, n) => (
+            <button key={v.id} className={n === maq.vue ? 'actif' : ''} onClick={() => changerMaquette(el.demande, { vue: n })}>
+              {n + 1}
+            </button>
+          ))}
+        </div>
+      )}
+      {maq.erreur && <div className="aide erreur">{maq.erreur}</div>}
+      {maq.enCours ? (
+        <div className="actions">
+          <span className="aide maquette-etape">✻ {maq.etape ?? t('{service} prépare la maquette…', { service })}</span>
+          <button className="bouton" onClick={() => void api.arreterMaquette(el.demande)}>
+            {t('Arrêter')}
+          </button>
+        </div>
+      ) : corriger && m ? (
+        <>
+          <input
+            autoFocus
+            value={correction}
+            placeholder={t('Quoi changer ? (couleurs, textes, formes…)')}
+            onChange={(e) => setCorrection(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && correction.trim() && dessiner(correction.trim())}
+          />
+          <div className="actions">
+            <button className="bouton" onClick={() => setCorriger(false)}>
+              {t('Annuler')}
+            </button>
+            <button className="bouton principal" disabled={!correction.trim()} onClick={() => dessiner(correction.trim())}>
+              {t('Corriger')}
+            </button>
+          </div>
+        </>
+      ) : m ? (
+        <>
+          <label className="case">
+            <input type="checkbox" checked={garder} onChange={(e) => setGarder(e.target.checked)} /> {t('Garder aussi dans mes Inspirations')}
+          </label>
+          <div className="actions">
+            <button className="bouton" disabled={!description.trim()} onClick={() => dessiner()}>
+              {t('Refaire')}
+            </button>
+            <button className="bouton" onClick={() => setCorriger(true)}>
+              {t('Corriger')}
+            </button>
+            <button className="bouton principal" onClick={() => void utiliser()}>
+              {t('Utiliser cette maquette')}
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="actions">
+          <button className="bouton" onClick={onFermer}>
+            {t('Annuler')}
+          </button>
+          <button className="bouton principal" disabled={!description.trim()} onClick={() => dessiner()}>
+            {t('Dessiner avec {service}', { service })}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

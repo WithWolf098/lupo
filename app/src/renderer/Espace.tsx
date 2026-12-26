@@ -7,7 +7,7 @@ import { Explorateur } from './Explorateur';
 import { Editeur, type Revele } from './Editeur';
 import { PanneauTerminaux, type OngletTerminal } from './Terminaux';
 import { Bibliotheque } from './Bibliotheque';
-import { PanneauAgent } from './Chat';
+import { GrilleAgents, PLACES_VIDES, SEUIL_FOCUS, placer, suivantEnAttente } from './GrilleAgents';
 import { Carte } from './Carte';
 import { Sons } from './Sons';
 import { Images } from './Images';
@@ -22,8 +22,11 @@ import {
   IDiffuser,
   IDossier,
   IEtincelle,
+  IFleche,
+  IFocus,
   IGlobe,
   IGrille,
+  IBulle,
   IHistorique,
   IImage,
   ILecture,
@@ -39,7 +42,7 @@ import {
 } from './icones';
 import { TableauJeu } from './TableauJeu';
 import { Statistiques } from './Statistiques';
-import { confierA, prendreDemande, prendreOuvertureStats } from './demandesAgent';
+import { confierDemande, prendreDemande, prendreOuvertureStats } from './demandesAgent';
 import { FenetreEquipe, MenuEquipes, equipeDesAgents, equipeVide } from './Equipes';
 import { JeuRoblox } from './JeuRoblox';
 import { Versions } from './Versions';
@@ -104,6 +107,30 @@ export function Espace({ projet, visible }: { projet: Projet; visible: boolean }
   const [largFichiers, setLargFichiers, finFichiers] = useDispo('largFichiers');
   const [largCompagnon, setLargCompagnon, finCompagnon] = useDispo('largCompagnon');
   const [hautTerm, setHautTerm, finTerm] = useDispo('hautTerminal');
+  // Section Agents : grille ou mode Focus, chats en grand, chat agrandi.
+  const [affichage, , enregistrerAffichage] = useDispo('affichageAgents');
+  const [agrandi, setAgrandi] = useState(false);
+  const [placesGardees, setPlaces] = useState(PLACES_VIDES);
+  const places = placer(
+    placesGardees,
+    agents.map((a) => a.id),
+    agentActif,
+  );
+  if (places !== placesGardees) setPlaces(places);
+  const basculerAffichage = () => {
+    setAgrandi(false);
+    enregistrerAffichage(affichage === 'focus' ? 'grille' : 'focus');
+  };
+  const basculerAgrandi = () => {
+    setSection('agents');
+    if (agents.length > 1) setAgrandi(section !== 'agents' || !agrandi);
+  };
+  const allerAuSuivant = () => {
+    const a = suivantEnAttente(agents, agentActif);
+    if (!a) return;
+    magasin.activer(a.id);
+    setSection('agents');
+  };
   // L'arbre laisse toujours au moins 240 px à l'éditeur dans le panneau Fichiers.
   const maxArbre = Math.max(BORNES_DISPOSITION.largArbre[0], Math.min(BORNES_DISPOSITION.largArbre[1], largFichiers - 240));
   const largArbreAffichee = Math.min(largLateral, maxArbre);
@@ -168,7 +195,7 @@ export function Espace({ projet, visible }: { projet: Projet; visible: boolean }
       if (!demande) return;
       const m = magasinDe(projet.chemin);
       void m.pret.then(() => {
-        confierA(projet.chemin, demande.texte, demande.dest);
+        confierDemande(projet.chemin, demande.texte, demande.dest);
         setSection('agents');
       });
     };
@@ -314,7 +341,7 @@ export function Espace({ projet, visible }: { projet: Projet; visible: boolean }
     return () => window.removeEventListener('keydown', touche);
   }, [visible, terminaux.length, nouveauPowerShell, fichiersOuverts, enregistrerFichiers]);
 
-  // Raccourcis du projet affiché : Ctrl+Maj+A (agent), Ctrl+Maj+G / J (sections).
+  // Raccourcis du projet affiché : Ctrl+Maj+A (agent), Ctrl+Maj+G / J (sections), Ctrl+Maj+E (suivant qui attend), Ctrl+Maj+F (agrandir).
   useEffect(() => {
     if (!visible) return;
     const touche = (e: KeyboardEvent) => {
@@ -323,6 +350,8 @@ export function Espace({ projet, visible }: { projet: Projet; visible: boolean }
       if (k === 'a') ajouterAgent();
       else if (k === 'g') setSection('agents');
       else if (k === 'j') setSection('jeu');
+      else if (k === 'e') allerAuSuivant();
+      else if (k === 'f') basculerAgrandi();
       else return;
       e.preventDefault();
     };
@@ -351,6 +380,15 @@ export function Espace({ projet, visible }: { projet: Projet; visible: boolean }
     { id: 'versions', titre: t('Panneau Versions'), groupe: projet.nom, action: () => enregistrerCompagnon('versions') },
     { id: 'roblox', titre: t('Panneau Roblox'), groupe: projet.nom, action: () => enregistrerCompagnon('roblox') },
     { id: 'agent', titre: t('Ajouter un agent Claude'), groupe: projet.nom, raccourci: 'Ctrl+Maj+A', action: () => ajouterAgent() },
+    { id: 'suivant', titre: t('Aller à l’agent suivant qui t’attend'), groupe: projet.nom, raccourci: 'Ctrl+Maj+E', action: allerAuSuivant },
+    { id: 'agrandir', titre: t('Agrandir / réduire le chat actif'), groupe: projet.nom, raccourci: 'Ctrl+Maj+F', action: basculerAgrandi },
+    {
+      id: 'affichage-agents',
+      titre: affichage === 'focus' ? t('Chats : passer en grille') : t('Chats : passer en mode Focus'),
+      groupe: projet.nom,
+      mots: 'focus grille agents disposition',
+      action: basculerAffichage,
+    },
     { id: 'terminal', titre: t('Nouveau terminal PowerShell'), groupe: projet.nom, action: nouveauPowerShell },
     { id: 'fichiers', titre: t('Afficher / cacher les fichiers'), groupe: projet.nom, raccourci: 'Ctrl+B', action: basculerFichiers },
     { id: 'arbre', titre: t('Afficher / cacher l’arbre des fichiers'), groupe: projet.nom, action: basculerArbre },
@@ -367,7 +405,6 @@ export function Espace({ projet, visible }: { projet: Projet; visible: boolean }
 
   const auTravail = agents.some((a) => a.enCours);
   const enAttente = agents.filter((a) => etatDe(a) === 'attente').length;
-  const colonnes = agents.length <= 1 ? 1 : agents.length <= 4 ? 2 : 3;
 
   const panneauCompagnon = compagnon && (
     <>
@@ -445,6 +482,32 @@ export function Espace({ projet, visible }: { projet: Projet; visible: boolean }
     versions: compagnon_('versions', IHistorique, t('Versions')),
     roblox: compagnon_('roblox', IGlobe, 'Roblox'),
     trait: { libelle: t('Séparateur'), icone: <span className="trait" />, rendu: () => <span className="trait" /> },
+    suivant: {
+      libelle: t('Suivant qui t’attend'),
+      icone: <IFleche width={13} height={13} style={{ transform: 'rotate(90deg)' }} />,
+      rendu: () =>
+        agents.length > 1 &&
+        enAttente > 0 && (
+          <button className="bouton-pilule suivant" onClick={allerAuSuivant} title={t('Aller à l’agent suivant qui t’attend (Ctrl+Maj+E)')}>
+            {tn(enAttente, '{n} t’attend', '{n} t’attendent')} <IFleche width={13} height={13} style={{ transform: 'rotate(90deg)' }} />
+          </button>
+        ),
+    },
+    affichage: {
+      libelle: t('Focus / Grille'),
+      icone: ic(IFocus),
+      rendu: () =>
+        section === 'agents' &&
+        agents.length >= SEUIL_FOCUS && (
+          <button
+            className="onglet-compagnon"
+            onClick={basculerAffichage}
+            title={affichage === 'focus' ? t('Mode Focus. Cliquer pour voir tous les chats en grille') : t('Grille. Cliquer pour le mode Focus : grands chats et petites cartes')}
+          >
+            {affichage === 'focus' ? ic(IFocus) : ic(IGrille)}
+          </button>
+        ),
+    },
     'ajout-agent': {
       libelle: t('Ajouter un agent'),
       icone: <IEtincelle width={15} height={15} />,
@@ -468,6 +531,18 @@ export function Espace({ projet, visible }: { projet: Projet; visible: boolean }
               >
                 <ITerminal width={14} height={14} />
                 <span>{t('Ajouter {nom}', { nom: 'Claude' })}</span>
+              </button>
+              <button
+                className="menu-agents-ligne ia-chatgpt"
+                title={t('Conseiller : game design, équilibrage, interfaces. Il lit le projet, sans modifier le jeu.')}
+                onClick={() => {
+                  setMenuAgents(false);
+                  magasin.ajouterChatgpt();
+                  setSection('agents');
+                }}
+              >
+                <IBulle width={14} height={14} />
+                <span>{t('Ajouter {nom}', { nom: 'ChatGPT' })}</span>
               </button>
               <MenuEquipes
                 equipes={equipes}
@@ -667,19 +742,16 @@ export function Espace({ projet, visible }: { projet: Projet; visible: boolean }
               </section>
             )}
             {section === 'agents' && (
-              <section className="grille-agents" style={{ gridTemplateColumns: `repeat(${colonnes}, minmax(0, 1fr))` }}>
-                {agents.map((a) => (
-                  <PanneauAgent
-                    key={a.id}
-                    agentId={a.id}
-                    projet={projet}
-                    compact={agents.length > 1}
-                    actif={agents.length > 1 && a.id === agentActif}
-                    onActiver={() => a.id !== magasin.actif && magasin.activer(a.id)}
-                    onOuvrirFichier={ouvrirFichier}
-                  />
-                ))}
-              </section>
+              <GrilleAgents
+                projet={projet}
+                visible={visible}
+                affichage={affichage}
+                places={places}
+                onPlaces={setPlaces}
+                agrandi={agrandi}
+                onAgrandir={setAgrandi}
+                onOuvrirFichier={ouvrirFichier}
+              />
             )}
 
             {/* Toujours au même endroit de l'arbre : le panneau garde son état quand on change de section. */}
@@ -713,7 +785,7 @@ export function Espace({ projet, visible }: { projet: Projet; visible: boolean }
             </button>
             <VoyantStudio projet={projet} rafraichir={compagnon} />
           </span>
-          <JaugesUsage />
+          <JaugesUsage chatgpt={agents.find((a) => a.id === agentActif)?.fournisseur === 'chatgpt'} />
           <span className="barre-etat-droite">
             <span className="attenue" title={projet.chemin}>
               {projet.chemin}

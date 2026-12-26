@@ -50,9 +50,12 @@ export interface Inspiration {
 }
 
 /** Exemple proposé par l'agent avant de créer (carte « exemples » du chat). */
+/** D'où vient un exemple (petits onglets de la carte) : onglet Images, Assets d'un de mes jeux, Inspirations. */
+export type SourceExemple = 'images' | 'assets' | 'inspirations';
 export interface OptionExemple {
-  /** Id de l'Inspiration, ou `jeu:<n>` pour une création d'un de mes jeux pas encore rangée. */
+  /** Id de l'Inspiration, `jeu:…` (asset d'un de mes jeux) ou `img:…` (document de l'onglet Images). */
   id: string;
+  source: SourceExemple;
   nom: string;
   genre: GenreJeu | null;
   /** Vignette en data URL. */
@@ -61,7 +64,24 @@ export interface OptionExemple {
   monJeu?: string;
   note?: string;
 }
-export type ModeExemple = 'copier' | 'modifier' | 'reutiliser' | 'aucun';
+/** « maquette » : `exemple` = id d'une maquette dessinée par une IA d'images (voir `Maquette`). */
+export type ModeExemple = 'copier' | 'modifier' | 'reutiliser' | 'maquette' | 'aucun';
+
+/** Maquette à dessiner avant de créer : écran complet (interface) ou planche de 4 vues (modèle 3D). */
+export interface DemandeMaquette {
+  type: TypeInspiration;
+  description: string;
+  /** Modèle 3D : style choisi sur la carte (sinon celui du jeu). */
+  style?: Style3D;
+  /** Corriger la maquette `depuis` : seulement ce qui change. */
+  correction?: string;
+  depuis?: string;
+}
+export interface Maquette {
+  id: string;
+  /** Aperçu en data URL. */
+  image: string;
+}
 
 // ---------- Styles 3D (un par projet : tous les modèles du jeu se ressemblent) ----------
 
@@ -297,6 +317,10 @@ export interface EtatRadar {
   enCours: string | null;
   /** Avancement de l'étape en cours (0 à 1). */
   avance?: number;
+  /** Avancement de tout le relevé (0 à 1), estimé. */
+  progres?: number;
+  /** Vrai jusqu'à la fin du premier relevé depuis l'ouverture de Lupo. */
+  lancement?: boolean;
   jeuxSuivis: number;
   jeuxConnus: number;
   /** Fin du dernier relevé (ms). */
@@ -899,7 +923,7 @@ export interface Preferences {
   budgetMois: number;
   /** Images, 3D Meshy, sons : Haiku réécrit la demande en un prompt structuré (anglais, DA du jeu) avant l'envoi. */
   ameliorerPrompts: boolean;
-  /** Choix automatique : questions générales → réponse rapide sans outils ; le reste → agent, avec un effort adapté au message. */
+  /** Choix automatique : questions générales → réponse rapide sans outils ; le reste → agent, avec un effort adapté au message (ChatGPT : l'effort seulement). */
   routageAuto: boolean;
   /** Modèle de la voie rapide. */
   voieLegere: 'sonnet' | 'haiku';
@@ -907,6 +931,9 @@ export interface Preferences {
 
 /** Panneau ouvert à droite de l'espace d'un projet. */
 export type PanneauCompagnon = 'bibli' | 'notes' | 'versions' | 'roblox';
+
+/** Section Agents, dès 3 chats : 1 ou 2 grands chats + cartes (focus), ou tous à parts égales (grille). */
+export type AffichageAgents = 'focus' | 'grille';
 
 /** Disposition de l'espace de travail, commune à tous les projets. Tailles en pixels. */
 export interface Disposition {
@@ -922,6 +949,7 @@ export interface Disposition {
   /** Arbre des fichiers affiché. */
   arbre: boolean;
   compagnon: PanneauCompagnon | null;
+  affichageAgents: AffichageAgents;
   /** Boutons de la barre du projet (null = disposition d'origine). */
   barreProjet: ReglageBarre | null;
   /** Boutons de la barre du haut, à droite (null = disposition d'origine). */
@@ -944,7 +972,7 @@ export type IdBarre = 'projet' | 'titre';
 export const BARRES: Record<IdBarre, { gauche: string[]; droite: string[]; options: string[] }> = {
   projet: {
     gauche: ['agents', 'jeu', 'stats', 'assets', 'sons', 'images', 'carte'],
-    droite: ['fichiers', 'notes', 'bibli', 'versions', 'roblox', 'trait', 'ajout-agent', 'diffuser', 'pause', 'stop'],
+    droite: ['fichiers', 'notes', 'bibli', 'versions', 'roblox', 'trait', 'suivant', 'affichage', 'ajout-agent', 'diffuser', 'pause', 'stop'],
     options: ['terminal', 'arbre', 'fichier-rapide'],
   },
   titre: {
@@ -977,6 +1005,7 @@ export const DISPOSITION_DEFAUT: Disposition = {
   fichiers: false,
   arbre: true,
   compagnon: null,
+  affichageAgents: 'focus',
   barreProjet: null,
   barreTitre: null,
 };
@@ -1079,7 +1108,10 @@ export interface InfoSkill {
   id: string;
   titre: string;
   resume: string;
+  /** Donné aux agents Claude. */
   actif: boolean;
+  /** Donné à ChatGPT (réglage à part) ; absent = ne sert pas à un conseiller. */
+  chatgpt?: boolean;
   /** Skill écrit pour l'utilisateur (« En faire un skill » sur une recette), gardé dans userData/skills-perso. */
   perso?: boolean;
   /** Recette d'où vient le skill perso. */
@@ -1116,6 +1148,7 @@ export interface Conversation {
   coupee?: boolean; // Claude répondait encore à la dernière écriture (Lupo fermé ou planté) : la réponse a été coupée
   contexte?: ContexteConversation; // remplissage mesuré à la fin du dernier tour
   fourche?: string; // « Repartir d'ici » : la session reprend jusqu'à ce message (uuid), dans une copie
+  fournisseur?: Fournisseur; // `sessionId` est alors une conversation Codex, pas une session Claude
 }
 
 /**
@@ -1163,14 +1196,23 @@ export interface InfoConversation {
   modifie: string;
   messages: number;
   extrait?: string; // recherche : passage qui contient les mots cherchés
+  fournisseur?: Fournisseur;
 }
 
 /** Agents ouverts dans un projet, pour les rouvrir au prochain lancement. */
 export interface ConversationsOuvertes {
-  agents: { numero: number; conversation: string | null; role?: RoleAgent }[];
+  /** `type` : ChatGPT (un Lupo d'avant ignore l'entrée au lieu de l'ouvrir avec Claude). */
+  agents: { numero: number; conversation: string | null; role?: RoleAgent; type?: Fournisseur }[];
   actif: number;
   /** Agents mis en pause (bouton Pause, ou « Mettre en pause et quitter ») : proposés à la reprise au prochain lancement. */
   pause?: { agents: number[]; date: string };
+}
+
+/** Agent d'un projet fermé, pour choisir à qui envoyer une demande avant de l'ouvrir. */
+export interface ApercuAgent {
+  numero: number;
+  titre: string;
+  fournisseur?: Fournisseur;
 }
 
 /** Rôle d'un agent dans une équipe (ajouté à ses consignes au début de sa session). */
@@ -1596,6 +1638,32 @@ export interface Question {
   options: { label: string; description?: string }[];
 }
 
+/** Qui répond dans une conversation (absent = Claude). */
+export type Fournisseur = 'chatgpt';
+
+/** Compte ChatGPT de Lupo ; `codex` = l'outil d'OpenAI est installé sur ce PC. */
+export interface EtatChatgpt {
+  codex: boolean;
+  connecte: boolean;
+  email?: string;
+}
+
+export interface ModeleChatgpt {
+  id: string;
+  nom: string;
+  aide: string;
+  efforts: string[];
+  /** Effort du modèle quand rien n'est choisi. */
+  effortDefaut?: string;
+}
+
+/** Limite de l'abonnement ChatGPT : % utilisé, durée de la fenêtre (min), date de remise à zéro (ms, 0 = inconnue). */
+export interface QuotaChatgpt {
+  pourcent: number;
+  minutes: number;
+  retour: number;
+}
+
 /** Événements simplifiés envoyés au chat. */
 export type EvenementClaude =
   | { t: 'init'; sessionId: string; modele: string; mcp: { nom: string; etat: string }[]; commandes?: string[] }
@@ -1622,6 +1690,8 @@ export type EvenementClaude =
       /** Modèle 3D : style noté pour le projet (null = pas encore choisi : la carte le demande) et les vignettes. */
       style?: Style3D | null;
       styles?: OptionStyle3D[];
+      /** IA d'images qui dessinera une maquette (« ChatGPT »…) ; null = aucune active (bouton grisé). */
+      maquette?: string | null;
     }
   /** Outil choisir_da : direction artistique du jeu (forme + thème), avant la 1re création visuelle. */
   | { t: 'da'; demande: string; pour: string; da: DaJeu; proposition?: PropositionDa; styles: OptionStyle3D[] }
@@ -1636,6 +1706,8 @@ export type EvenementClaude =
   | { t: 'compacte'; avant: number; auto: boolean }
   /** Identifiant (uuid) du message de Claude qui contient ces textes (`cle` commence par `message:`). */
   | { t: 'repere'; message: string; uuid: string }
+  /** ChatGPT : part déjà utilisée des limites de l'abonnement (quand Codex la donne). */
+  | { t: 'quota'; fenetres: QuotaChatgpt[] }
   | { t: 'erreur'; message: string }
   | { t: 'arrete' };
 
@@ -2243,6 +2315,12 @@ export interface Api {
   detourerNatif(entree: Float32Array, n: number): Promise<{ donnees: Float32Array; dims: number[] }>;
   /** Agrandit ×4 une image RGB (3 octets / pixel, 1024 px de côté au plus) avec Real-ESRGAN. */
   agrandirImage(rgb: Uint8Array, l: number, h: number): Promise<Uint8Array>;
+  /** Carte des exemples : dessine une maquette (`demande` = celle de l'agent, pour l'avancement et l'arrêt). */
+  creerMaquette(projet: string, demande: string, d: DemandeMaquette): Promise<Maquette>;
+  arreterMaquette(demande: string): Promise<void>;
+  /** Range la maquette dans les Inspirations. */
+  garderMaquette(projet: string, id: string, o: { nom: string; type: TypeInspiration; genre: GenreJeu | null }): Promise<void>;
+  surEtapeMaquette(cb: (demande: string, texte: string) => void): () => void;
   /** Bouton « Générer » de l'éditeur d'images : data URL PNG des images faites + prompt envoyé s'il a été amélioré. */
   genererImageEditeur(projet: string, d: GenerationEditeur): Promise<{ images: string[]; prompt?: string }>;
   surTelechargementModele(cb: (qualite: QualiteDetourage, recu: number, total: number) => void): () => void;
@@ -2303,6 +2381,24 @@ export interface Api {
   /** Bilan du journal du routage (Réglages → Agents). */
   bilanRoutage(jours?: number): Promise<BilanRoutage>;
   repondrePermission(projet: string, agent: string, r: ReponsePermission): void;
+  // ChatGPT (conseiller, lecture seule) : ses réponses arrivent par `surClaude`, comme celles de Claude
+  etatChatgpt(): Promise<EtatChatgpt>;
+  /** Ouvre le navigateur et attend la fin de la connexion. */
+  connecterChatgpt(): Promise<EtatChatgpt>;
+  annulerConnexionChatgpt(): Promise<void>;
+  /** Faux : effacé de ce PC, mais OpenAI n'a pas confirmé. */
+  deconnecterChatgpt(): Promise<boolean>;
+  modelesChatgpt(): Promise<ModeleChatgpt[]>;
+  /** Limites de l'abonnement, lues par le Codex de ce PC ; null = Codex absent, pas connecté ou sur un autre compte. */
+  quotaChatgpt(): Promise<QuotaChatgpt[] | null>;
+  envoyerChatgpt(
+    projet: string,
+    agent: string,
+    texte: string,
+    o: { modele?: string; effort?: string; reprendre?: string; images?: ImageJointe[]; role?: string },
+  ): Promise<void>;
+  interrompreChatgpt(projet: string, agent: string): Promise<void>;
+  surCompteChatgpt(cb: (e: EtatChatgpt) => void): () => void;
   surClaude(cb: (projet: string, agent: string, ev: EvenementClaude) => void): () => void;
   // Historique des conversations (enregistré dans le projet)
   listeConversations(projet: string): Promise<InfoConversation[]>;
@@ -2314,6 +2410,8 @@ export interface Api {
   /** Conversations dont le titre ou le texte contient tous les mots (sans tenir compte des accents). */
   chercherConversations(projet: string, texte: string): Promise<InfoConversation[]>;
   conversationsOuvertes(projet: string): Promise<ConversationsOuvertes | null>;
+  /** Agents qui seront rouverts dans un projet connu de Lupo, même fermé (lecture seule). */
+  apercuAgents(projet: string): Promise<{ agents: ApercuAgent[]; actif: number }>;
   ecrireConversationsOuvertes(projet: string, o: ConversationsOuvertes): Promise<void>;
   /** Écrit une ligne dans le journal d'erreurs (`%APPDATA%\Lupo\journal.log`). */
   journaliser(niveau: string, message: string): void;
@@ -2334,7 +2432,8 @@ export interface Api {
   /** 'choisir' = fenêtre pour désigner blender.exe ; 'auto' = revenir à la détection automatique. */
   reglerBlender(mode: 'choisir' | 'auto'): Promise<Reglages>;
   /** Active ou désactive un skill (pris en compte par les nouveaux agents). */
-  reglerSkill(id: string, actif: boolean): Promise<Reglages>;
+  /** `pour` absent = agents Claude. */
+  reglerSkill(id: string, actif: boolean, pour?: 'chatgpt'): Promise<Reglages>;
   /** Mémoire des agents pour tous les projets (« souviens-toi que… »), une phrase par souvenir. */
   memoireGlobale(): Promise<string[]>;
   /** Remplace la mémoire de tous les projets ; renvoie la liste nettoyée (sans doublons). */
@@ -2353,6 +2452,8 @@ export interface Api {
   deconnecterCodex(): Promise<void>;
   /** Usage de l'abonnement Claude (5 h + semaine) ; `null` si indisponible (clé API, hors ligne, pas connecté). */
   usageClaude(): Promise<UsageClaude | null>;
+  /** Nouveaux chiffres d'usage reçus pendant un tour d'agent : relire `usageClaude`. */
+  surUsageClaude(cb: () => void): () => void;
   /** Change une ou plusieurs préférences. */
   reglerPrefs(p: Partial<Preferences>): Promise<Reglages>;
   /** Notification Lupo (petite fenêtre en bas à droite + son) ; vrai si l'utilisateur a cliqué dessus. */

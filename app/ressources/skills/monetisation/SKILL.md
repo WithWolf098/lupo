@@ -13,7 +13,8 @@ description: Gagner des Robux proprement dans un jeu Roblox en roblox-ts — Gam
 | **Game Pass** | avantage permanent (VIP, x2 pièces, zone, outil) | une fois, à vie |
 | **Developer Product** | consommable (pack de pièces, résurrection, boost 15 min, tirage) | autant de fois qu'on veut |
 | **Abonnement** (Subscriptions) | avantage mensuel renouvelé | chaque mois |
-| **Premium Payouts** | rien à vendre : Roblox paie selon le temps passé par les abonnés Premium | — |
+| **Creator Rewards** (remplace les Premium Payouts) | rien à vendre : 5 Robux par jour et par « Active Spender » (au moins 9,99 $ dépensés sur Roblox en 60 jours) qui joue 10 min, si le jeu est l'un des 3 premiers qu'il lance ce jour-là | — |
+| **Roblox Plus** | rien à vendre : l'abonné paie 10 à 20 % moins cher, Roblox couvre la remise (le créateur touche pareil) ; prime si l'abonnement est pris depuis le jeu (`PromptRobloxSubscriptionPurchase`) | — |
 | **Publicités récompensées** | une récompense contre une vidéo (seulement si le jeu y a droit) | — |
 
 Les ids des passes / produits viennent de Creator Hub (create.roblox.com → le jeu → Monétisation). **Ne jamais inventer un id** : demander à l'utilisateur, ou mettre `0` avec un `// À REMPLIR` et le dire. Tous les ids et prix dans un seul fichier `src/shared/boutique.ts` :
@@ -91,8 +92,8 @@ Si l'utilisateur a enregistré une clé Roblox dans Lupo, elle est dans la varia
 - **Déjà le droit ?** Pour un avantage qui ne s'achète qu'une fois (pass, objet unique vendu comme produit), vérifier côté serveur **avant** d'ouvrir la fenêtre (`UserOwnsGamePassAsync`, ou l'objet est déjà dans le profil) et ne pas proposer l'achat. Si un double achat est arrivé quand même (reçu pour un droit déjà possédé), **compenser** : donner l'équivalent (pièces, monnaie du jeu) ou prolonger la durée, jamais empocher sans rien donner ; et toujours renvoyer `PurchaseGranted` (le reçu est consommé).
 
 ## Objets aléatoires payants (coffres, œufs, gacha, tirages)
-Règles de Roblox (obligatoires) dès qu'un tirage se paie en Robux **ou** avec quelque chose acheté en Robux (clé, ticket, monnaie achetable) :
-- Afficher les **probabilités en %** de chaque objet (total 100 %) **avant** l'achat, dans la fenêtre du coffre.
+Règles de Roblox (obligatoires) dès qu'un tirage se paie en Robux **ou** avec quelque chose acheté en Robux (clé, ticket, monnaie achetable). Comptent aussi : amélioration ou fusion qui peut rater, potion à durée au hasard, bonus de chance, « pity », **rafraîchissement payant d'une boutique au hasard**, suite d'achats qui finit par un objet au hasard « offert » :
+- Afficher les **probabilités en %** de chaque objet (total 100 %) **avant** l'achat, dans la fenêtre du coffre. Liste trop longue : bouton « Details » ou « Info » **écrit en toutes lettres** (une icône (i) seule ne suffit pas). « Pity » : dire au bout de combien d'achats les chances changent, ou afficher les chances à jour avant chaque achat.
 - Un objet qui change les chances (« chance x2 ») affiche son effet chiffré ; si un objet ne peut sortir qu'une fois, mettre les % à jour.
 - Vérifier `PolicyService.GetPolicyInfoForPlayerAsync(joueur)` (serveur, `pcall`) : si `ArePaidRandomItemsRestricted` est vrai, **pas de tirage payant** pour ce joueur (bouton grisé « indisponible dans ton pays »). Sinon le jeu peut devenir interdit aux mineurs de certains pays. Même idée pour les échanges payants : `IsPaidItemTradingAllowed`.
 - **Inconnu = restreint.** Lire la règle à l'arrivée du joueur (3 essais, attente 2 s puis 4 s) et la poser en attribut du joueur (`TiragesPayantsRestreints`, écrit par le serveur seulement). Tant que l'attribut n'est pas posé, ou si les 3 essais ratent : **traiter le joueur comme restreint** (`joueur.GetAttribute(...) !== false`). Jamais « autorisé par défaut ».
@@ -103,9 +104,9 @@ Règles de Roblox (obligatoires) dès qu'un tirage se paie en Robux **ou** avec 
 - Rappeler à l'utilisateur de répondre **« oui » aux objets aléatoires payants** dans le questionnaire Maturity & Compliance (Creator Dashboard). Un agent ne peut pas le faire à sa place.
 
 ## Publicités récompensées, abonnements, Premium
-- Pubs : réservées aux jeux éligibles (âge du public, audience). Ne les coder que si l'utilisateur confirme que son jeu y a accès ; récompense donnée par le serveur.
+- Pubs : réservées aux jeux éligibles (âge du public, audience). Ne les coder que si l'utilisateur confirme que son jeu y a accès ; récompense donnée par le serveur, **jamais tirée au hasard** (interdit par les règles de pub de Roblox). Conditions de Roblox : 2 000 visiteurs uniques par mois au moins, et la récompense est un Developer Product normalement vendu en Robux.
 - Abonnements : avantage vérifié côté serveur à chaque arrivée (l'abonnement peut s'arrêter).
-- Premium : `joueur.MembershipType === Enum.MembershipType.Premium` → petit bonus (ex. +10 % de pièces) ; garder les joueurs longtemps rapporte via les Premium Payouts.
+- Premium : ne plus bâtir d'offre dessus, Roblox Plus prend sa place (`MembershipType.Premium` ne repère que les abonnés Premium). Garder les joueurs longtemps rapporte via Creator Rewards (tableau du haut).
 
 ## Bonne boutique (et honnête : beaucoup de joueurs sont des enfants)
 - Un clic = une intention claire ; Roblox affiche sa propre confirmation. Jamais de fausse urgence (« plus que 2 min ! » qui repart), de prix cachés, de culpabilisation, ni de bouton d'achat à l'endroit où l'on clique souvent en jouant.

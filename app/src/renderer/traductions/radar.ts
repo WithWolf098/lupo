@@ -97,6 +97,7 @@ export const EN_RADAR: Record<string, string> = {
   '{n} j': '{n} d',
   '{n} mois': '{n} mo',
   '{n} ans': '{n} yr',
+  'Récupération des données du radar': 'Getting radar data',
   // Étapes du relevé (main/radar.ts)
   'Données partagées': 'Shared data',
   'Recherche de nouveaux jeux': 'Looking for new games',

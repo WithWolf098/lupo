@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { ErreurJoueurs, EtatErreurs, RetraitErreur } from '../shared/stats';
 import { api, messageErreur } from './api';
-import { demanderAgent } from './demandesAgent';
+import { BoutonConfier } from './BoutonConfier';
+import { demanderAgent, type Destination } from './demandesAgent';
 import { IAlerte, IChevron, ICoche, IEtincelle, IExterne, ISync } from './icones';
 import { langueActuelle, t } from './i18n';
 
@@ -34,12 +35,12 @@ function infos(e: ErreurJoueurs): string {
 const DEMANDE_ERREUR =
   'Une erreur arrive chez les vrais joueurs de mon jeu publié (Error Report de Roblox) : {n} fois en {j} jours{ou}.\n\nMessage :\n{message}\n\nTrace :\n{trace}\n\nTrouve la cause dans le code du projet et corrige-la sans casser le reste. Vérifie avec un playtest dans Studio si tu peux. Si c’est corrigé, ou si ce n’est rien de grave, retire-la de la liste avec erreurs_joueurs (id {id}) ; sinon laisse-la et dis-moi ce qui bloque. À la fin, dis-moi en une phrase ce qui plantait, puis, si tu as changé le code, rappelle-moi de republier le jeu et de cliquer « Redémarrer les serveurs ».';
 
-function confier(projet: string, e: ErreurJoueurs, jours: number) {
+function confier(projet: string, e: ErreurJoueurs, jours: number, dest: Destination) {
   const ou = infos({ ...e, premiereVue: undefined });
   demanderAgent(
     projet,
     t(DEMANDE_ERREUR, { id: e.id, n: nombre(e.fois), j: jours, ou: ou ? ` (${ou})` : '', message: e.message, trace: e.trace || t('(pas de trace)') }),
-    'nouvelle',
+    dest,
   );
 }
 
@@ -65,9 +66,16 @@ function Ligne({ e, projet, jours, retirer }: { e: ErreurJoueurs; projet: string
           </span>
         </span>
       </button>
-      <button className="bouton er-agent" onClick={() => confier(projet, e, jours)} title={t('Un nouvel agent cherche la cause et corrige le code')}>
+      <BoutonConfier
+        chatgpt
+        projet={projet}
+        className="bouton er-agent"
+        defaut="nouvelle"
+        onConfier={(dest) => confier(projet, e, jours, dest)}
+        title={t('Un nouvel agent cherche la cause et corrige le code')}
+      >
         <IEtincelle width={13} height={13} /> {t('Confier à un agent')}
-      </button>
+      </BoutonConfier>
       <button className="bouton-icone er-retirer" onClick={retirer} title={t('Retirer de la liste')} aria-label={t('Retirer de la liste')}>
         <ICoche width={14} height={14} />
       </button>

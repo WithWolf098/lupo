@@ -1,5 +1,5 @@
 // Routes IPC des Inspirations (exemples d'interfaces et de modèles 3D par genre de jeu).
-import { app, dialog, ipcMain, shell } from 'electron';
+import { app, dialog, ipcMain, nativeImage, shell } from 'electron';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -67,9 +67,21 @@ function creations(): Creation[] {
   return liste;
 }
 
+/** Exemples envoyés à la carte, au plus, par source (onglet Images, Assets, Inspirations). */
+const MAX_PAR_SOURCE = 80;
+
+/** Petite vignette pour la carte : les images des Assets sont en taille réelle, trop lourdes à envoyer par dizaines. */
+function vignetteLegere(fichier: string): string | undefined {
+  const img = nativeImage.createFromPath(fichier);
+  if (img.isEmpty()) return imageEnDataUrl(fichier);
+  const { width, height } = img.getSize();
+  if (Math.max(width, height) <= 256) return img.toDataURL();
+  return img.resize(width >= height ? { width: 256 } : { height: 256 }).toDataURL();
+}
+
 /** Interfaces et modèles 3D de tous les projets connus (les dossiers disparus sont ignorés). */
 export function creationsMesJeux(): CreationMonJeu[] {
-  return creations().map(({ miniature, fichiers: _f, ...c }) => ({ ...c, vignette: miniature ? imageEnDataUrl(miniature) : undefined }));
+  return creations().map(({ miniature, fichiers: _f, ...c }) => ({ ...c, vignette: miniature ? vignetteLegere(miniature) : undefined }));
 }
 
 /** Un exemple tel que l'agent le reçoit : vignette pour la carte, chemins pour le regarder et le reprendre. */
@@ -97,8 +109,8 @@ function vignetteEnFichier(dataUrl: string | undefined, cle: string): string | u
 }
 
 /** Documents de l'onglet Images de tous les projets connus (exemples d'interface : icônes, boutons, cadres…). */
-function docsImagesMesJeux(mots: string[]): ExempleAgent[] {
-  const liste: ExempleAgent[] = [];
+function docsImagesMesJeux(): ExempleAgent[] {
+  const liste: { maj: string; ex: ExempleAgent }[] = [];
   for (const p of etat.registre.lire()) {
     const d = dossierDocsImages(p.chemin);
     if (!fs.existsSync(d)) continue;
@@ -112,21 +124,25 @@ function docsImagesMesJeux(mots: string[]): ExempleAgent[] {
         continue;
       }
       if (!info.id || !fs.existsSync(path.join(d, `${info.id}.json`))) continue;
-      if (mots.length && !mots.every((m) => sansAccents(`${info.nom} ${p.nom}`).toLowerCase().includes(m))) continue;
       liste.push({
-        id: `img:${liste.length}`,
-        nom: info.nom,
-        genre,
-        image: info.miniature,
-        imageChemin: vignetteEnFichier(info.miniature, `${info.id}-${info.maj}`),
-        monJeu: p.nom,
-        tags: [],
-        fichiers: [],
-        document: { id: info.id, projet: p.chemin },
+        maj: info.maj ?? '',
+        ex: {
+          id: `img:${p.chemin}|${info.id}`,
+          source: 'images',
+          nom: info.nom,
+          genre,
+          image: info.miniature,
+          imageChemin: vignetteEnFichier(info.miniature, `${info.id}-${info.maj}`),
+          monJeu: p.nom,
+          tags: [],
+          fichiers: [],
+          document: { id: info.id, projet: p.chemin },
+        },
       });
     }
   }
-  return liste;
+  // Les plus récents d'abord
+  return liste.sort((a, b) => b.maj.localeCompare(a.maj)).map((x) => x.ex);
 }
 
 /** Document d'un autre jeu choisi comme exemple : copié dans ce projet (nouvel id) pour que retoucher_image le reprenne. */
@@ -145,15 +161,17 @@ export function importerDocExemple(projet: string, ex: ExempleAgent): ExempleAge
 
 /**
  * Exemples pour l'outil chercher_exemples : Inspirations du type demandé (genre du jeu d'abord) + créations de mes jeux
- * pas encore rangées (genre de leur jeu). `texte` filtre par mots du nom / des étiquettes / de la note.
+ * pas encore rangées (genre de leur jeu) + onglet Images. `texte` met en premier ceux dont le nom, les étiquettes ou la
+ * note contiennent ces mots, sans cacher les autres : l'utilisateur fouille lui-même avec les onglets de la carte.
  */
 export function exemplesPourAgent(projet: string, type: TypeInspiration, texte?: string): { genre: GenreJeu | null; duGenre: ExempleAgent[]; autres: ExempleAgent[] } {
   const genre = genreDuProjet(projet);
-  const r = etat.inspirations.chercher({ genre, type, texte });
+  const r = etat.inspirations.chercher({ genre, type });
   const depuisInspi = (x: Inspiration): ExempleAgent => {
     const abs = etat.inspirations.absolu(x.image);
     return {
       id: x.id,
+      source: 'inspirations',
       nom: x.nom,
       genre: x.genre,
       image: imageEnDataUrl(abs),
@@ -169,26 +187,35 @@ export function exemplesPourAgent(projet: string, type: TypeInspiration, texte?:
     .split(/\s+/)
     .filter(Boolean);
   const jeux: ExempleAgent[] = creations()
-    .filter((c) => c.type === type && !c.inspiration && (!mots.length || mots.every((m) => sansAccents(`${c.nom} ${c.projetNom}`).toLowerCase().includes(m))))
-    .map((c, i) => ({
-      id: `jeu:${i}`,
+    .filter((c) => c.type === type && !c.inspiration)
+    .map((c) => ({
+      id: `jeu:${c.projet}|${c.asset}`,
+      source: 'assets',
       nom: c.nom,
       genre: c.genre,
-      image: c.miniature ? imageEnDataUrl(c.miniature) : undefined,
       imageChemin: c.miniature,
       monJeu: c.projetNom,
       tags: [],
       fichiers: c.fichiers,
     }));
   // Onglet Images : ceux de ce jeu d'abord (même style), puis ceux des autres jeux rangés par genre.
-  const docs = type === 'interface' ? docsImagesMesJeux(mots) : [];
+  const docs = type === 'interface' ? docsImagesMesJeux() : [];
   const duJeu = docs.filter((x) => x.document && memeChemin(x.document.projet, projet));
   const ailleurs = docs.filter((x) => !duJeu.includes(x));
-  return {
-    genre,
-    duGenre: [...duJeu, ...r.duGenre.map(depuisInspi), ...jeux.filter((j) => genre && j.genre === genre), ...ailleurs.filter((d) => genre && d.genre === genre)],
-    autres: [...r.autres.map(depuisInspi), ...jeux.filter((j) => !genre || j.genre !== genre), ...ailleurs.filter((d) => !genre || d.genre !== genre)],
+  const correspond = (x: ExempleAgent) => {
+    const meule = sansAccents([x.nom, x.monJeu ?? '', x.note ?? '', ...x.tags].join(' ')).toLowerCase();
+    return mots.every((m) => meule.includes(m));
   };
+  const trier = (l: ExempleAgent[]) => (mots.length ? [...l.filter(correspond), ...l.filter((x) => !correspond(x))] : l);
+  // Limite par source : beaucoup d'images ne doivent pas faire disparaître les Assets ou les Inspirations.
+  const compte = { images: 0, assets: 0, inspirations: 0 };
+  const garder = (l: ExempleAgent[]) =>
+    trier(l)
+      .filter((x) => ++compte[x.source] <= MAX_PAR_SOURCE)
+      .map((x) => (x.source === 'assets' && x.imageChemin ? { ...x, image: vignetteLegere(x.imageChemin) } : x));
+  const duGenre = garder([...duJeu, ...r.duGenre.map(depuisInspi), ...jeux.filter((j) => genre && j.genre === genre), ...ailleurs.filter((d) => genre && d.genre === genre)]);
+  const autres = garder([...r.autres.map(depuisInspi), ...jeux.filter((j) => !genre || j.genre !== genre), ...ailleurs.filter((d) => !genre || d.genre !== genre)]);
+  return { genre, duGenre, autres };
 }
 
 /** Range une création d'un de mes jeux dans les Inspirations : vignette = capture, fichiers réels copiés. */

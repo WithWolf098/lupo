@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Conversation, ConversationsOuvertes, InfoConversation } from '../shared/api';
+import type { ApercuAgent, Conversation, ConversationsOuvertes, InfoConversation } from '../shared/api';
 import { lireJson } from './fichiersJson';
 
 /**
@@ -42,6 +42,7 @@ const info = (c: Conversation): InfoConversation => ({
   titre: c.titre || 'Sans titre',
   modifie: c.modifie,
   messages: c.elements.filter((e) => (e as { k?: string }).k === 'user').length,
+  ...(c.fournisseur ? { fournisseur: c.fournisseur } : {}),
 });
 
 export function listeConversations(projet: string): InfoConversation[] {
@@ -148,6 +149,25 @@ export function nettoyerConversations(projet: string, jours: number): number {
 
 export function lireOuvertes(projet: string): ConversationsOuvertes | null {
   return lireJson<ConversationsOuvertes | null>(fichierOuvertes(projet), null);
+}
+
+/** Agents qui seront rouverts (mêmes règles que `Magasin.charger`), avec le titre de leur conversation. */
+export function apercuAgents(projet: string): { agents: ApercuAgent[]; actif: number } {
+  const o = lireOuvertes(projet);
+  const agents: ApercuAgent[] = [];
+  for (const { numero, conversation, type } of o?.agents ?? []) {
+    if (!Number.isInteger(numero) || numero < 1 || agents.some((a) => a.numero === numero)) continue;
+    if (type && (type !== 'chatgpt' || numero === 1)) continue;
+    let titre = '';
+    try {
+      if (conversation) titre = lireConversation(projet, conversation).titre;
+    } catch {
+      // conversation supprimée : agent vide
+    }
+    agents.push({ numero, titre, ...(type ? { fournisseur: type } : {}) });
+  }
+  if (!agents.some((a) => a.numero === 1)) agents.push({ numero: 1, titre: '' });
+  return { agents: agents.sort((a, b) => a.numero - b.numero), actif: o?.actif ?? 1 };
 }
 
 export function ecrireOuvertes(projet: string, o: ConversationsOuvertes): void {

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { EtatControle, IdControle, PointControle } from '../shared/api';
 import { api, messageErreur } from './api';
-import { demanderAgent } from './demandesAgent';
+import { BoutonConfier } from './BoutonConfier';
+import { demanderAgent, type Destination } from './demandesAgent';
 import { ICoche, IEtincelle, IExterne, ISync } from './icones';
 import { t, tn } from './i18n';
 
@@ -131,8 +132,8 @@ function decrire(p: PointControle): string {
   return `- ${texte} (${detail})${ou}\n  → ${t(CONSEILS[p.id] ?? '')}`;
 }
 
-function confier(projet: string, points: PointControle[]) {
-  demanderAgent(projet, t(DEMANDE, { points: points.map(decrire).join('\n\n') }), 'nouvelle');
+function confier(projet: string, points: PointControle[], dest: Destination) {
+  demanderAgent(projet, t(DEMANDE, { points: points.map(decrire).join('\n\n') }), dest);
 }
 
 const CLASSE: Record<PointControle['etat'], string> = { ok: 'ok', attention: 'attente', probleme: 'non', inconnu: 'inconnu' };
@@ -184,32 +185,38 @@ export function ControlePublication({ projet, onConfie }: { projet: string; onCo
                 </a>
               )}
               {aCorriger(p) && (
-                <button
+                <BoutonConfier
+                  chatgpt
+                  projet={projet}
                   className="bouton controle-action"
-                  onClick={() => {
-                    confier(projet, [p]);
+                  defaut="nouvelle"
+                  onConfier={(dest) => {
+                    confier(projet, [p], dest);
                     onConfie();
                   }}
                   title={t('Un nouvel agent corrige ce point')}
                 >
                   <IEtincelle width={12} height={12} /> {t('Corriger')}
-                </button>
+                </BoutonConfier>
               )}
             </li>
           );
         })}
       </ul>
       {aFaire.length > 1 && (
-        <button
+        <BoutonConfier
+          chatgpt
+          projet={projet}
           className="bouton controle-tout"
-          onClick={() => {
-            confier(projet, aFaire);
+          defaut="nouvelle"
+          onConfier={(dest) => {
+            confier(projet, aFaire, dest);
             onConfie();
           }}
           title={t('Un seul nouvel agent corrige tous les points')}
         >
           <IEtincelle width={13} height={13} /> {tn(aFaire.length, 'Tout corriger ({n} point)', 'Tout corriger ({n} points)')}
-        </button>
+        </BoutonConfier>
       )}
     </>
   );

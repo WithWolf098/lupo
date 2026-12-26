@@ -544,6 +544,7 @@ function Entonnoir({ e, projet }: { e: EntonnoirStat; projet: string }) {
       </ul>
       {f && f.perte >= 0.2 && (
         <BoutonConfier
+          chatgpt
           projet={projet}
           className="bouton st-entonnoir-bouton"
           onConfier={(dest) =>
@@ -586,7 +587,7 @@ function DansLeJeu({ st, projet }: { st: StatsJeu; projet: string }) {
                 )}
           </p>
           {!jamaisLu && (
-            <BoutonConfier projet={projet} className="bouton principal" onConfier={(dest) => demanderAgent(projet, t(DEMANDE_SUIVI), dest)}>
+            <BoutonConfier chatgpt projet={projet} className="bouton principal" onConfier={(dest) => demanderAgent(projet, t(DEMANDE_SUIVI), dest)}>
               <IEtincelle width={14} height={14} /> {t('Poser le suivi avec l’agent')}
             </BoutonConfier>
           )}
@@ -789,7 +790,7 @@ export function Statistiques({ projet, onAller }: { projet: Projet; onAller: (a:
           </button>
         )}
         {st && (
-          <BoutonConfier projet={projet.chemin} className="bouton principal st-agent" onConfier={(dest) => demanderAgent(projet.chemin, t(DEMANDE_DIAGNOSTIC), dest)}>
+          <BoutonConfier chatgpt projet={projet.chemin} className="bouton principal st-agent" onConfier={(dest) => demanderAgent(projet.chemin, t(DEMANDE_DIAGNOSTIC), dest)}>
             <IEtincelle width={14} height={14} /> {t('Diagnostic par l’agent')}
           </BoutonConfier>
         )}
@@ -852,7 +853,7 @@ export function Statistiques({ projet, onAller }: { projet: Projet; onAller: (a:
             <span>{pb.detail}</span>
           </div>
           {pb.couleur !== 'gris' && pb.couleur !== 'vert' && (
-            <BoutonConfier projet={projet.chemin} onConfier={(dest) => demanderAgent(projet.chemin, t(DEMANDE_CORRECTION, { titre: pb.titre, detail: pb.detail }), dest)}>
+            <BoutonConfier chatgpt projet={projet.chemin} onConfier={(dest) => demanderAgent(projet.chemin, t(DEMANDE_CORRECTION, { titre: pb.titre, detail: pb.detail }), dest)}>
               <IEtincelle width={14} height={14} /> {t('Corriger avec l’agent')}
             </BoutonConfier>
           )}

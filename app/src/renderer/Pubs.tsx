@@ -196,7 +196,7 @@ export function Pubs({ projet, onAller }: { projet: Projet; onAller: (a: Aller) 
         <div className="pb-titre">
           <h3>{t('Pubs sponsorisées')}</h3>
           {d.pubs.length > 0 && (
-            <BoutonConfier projet={projet.chemin} className="bouton" onConfier={(dest) => demanderAgent(projet.chemin, t(DEMANDE_PUB, { chiffres: chiffresPubs }), dest)}>
+            <BoutonConfier chatgpt projet={projet.chemin} className="bouton" onConfier={(dest) => demanderAgent(projet.chemin, t(DEMANDE_PUB, { chiffres: chiffresPubs }), dest)}>
               <IEtincelle width={14} height={14} /> {t('Nouvelle pub avec l’agent')}
             </BoutonConfier>
           )}
@@ -248,7 +248,7 @@ export function Pubs({ projet, onAller }: { projet: Projet; onAller: (a: Aller) 
       <section className="st-bloc">
         <div className="pb-titre">
           <h3>{t('Miniatures')}</h3>
-          <BoutonConfier projet={projet.chemin} className="bouton" onConfier={(dest) => demanderAgent(projet.chemin, t(DEMANDE_MINIATURE, { chiffres: chiffresMini }), dest)}>
+          <BoutonConfier chatgpt projet={projet.chemin} className="bouton" onConfier={(dest) => demanderAgent(projet.chemin, t(DEMANDE_MINIATURE, { chiffres: chiffresMini }), dest)}>
             <IEtincelle width={14} height={14} /> {t('Nouvelle miniature avec l’agent')}
           </BoutonConfier>
         </div>

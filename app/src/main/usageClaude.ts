@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import { app } from 'electron';
 import type { JaugeUsage, UsageClaude } from '../shared/api';
 import { lireDepense } from './depenseClaude';
+import { envoyer } from './etat';
 import { lireReglagesFichier } from './reglages';
 
 /**
@@ -13,6 +14,7 @@ import { lireReglagesFichier } from './reglages';
  * Service non documenté par Anthropic. Si la lecture échoue (jeton périmé, hors ligne, trop de demandes),
  * on renvoie les derniers chiffres lus (`ancien` = leur date), gardés dans `userData/usageClaude.json`
  * pour survivre à une relance : la barre ne disparaît plus.
+ * Pendant qu'un agent travaille, `noterLimites` reçoit les chiffres joints aux réponses de Claude : la jauge suit sans attendre.
  */
 let memo: { le: number; valeur: UsageClaude } | undefined;
 /** Après un échec, pas de nouvelle demande avant ce moment (évite d'insister sur un « trop de demandes »). */
@@ -76,11 +78,44 @@ function secours(): UsageClaude {
   return { cinqHeures: aJour(d.valeur.cinqHeures), semaine: aJour(d.valeur.semaine), ancien: d.le };
 }
 
+type FenetreDirecte = { utilization?: number; resetsAt?: number; status?: string } | undefined;
+/** Ce que Lupo lit dans un `rate_limit_event` (`unifiedWindows` n'est pas dans les types du SDK : tout est facultatif). */
+export interface InfoLimites {
+  status?: string;
+  rateLimitType?: string;
+  resetsAt?: number;
+  unifiedWindows?: { five_hour?: FenetreDirecte; seven_day?: FenetreDirecte };
+}
+
+/** Jauge mise à jour par un événement : part de 0 à 1, secondes Unix. Refusée = 100 %. */
+function fusionner(avant: JaugeUsage | null, f: FenetreDirecte, refusee: boolean): JaugeUsage | null {
+  const reset = f?.resetsAt ? f.resetsAt * 1000 : (avant?.reset ?? null);
+  if (refusee || f?.status === 'rejected') return { pct: 100, reset };
+  if (typeof f?.utilization !== 'number') return avant;
+  const pct = Math.max(0, Math.min(100, f.utilization * 100));
+  // Même fenêtre : l'événement arrondit autrement que le service (24 / 25 %) → la jauge ne recule pas.
+  const meme = !!avant?.reset && !!reset && Math.abs(avant.reset - reset) < 300_000;
+  return { pct: meme && avant ? Math.max(avant.pct, pct) : pct, reset };
+}
+
+/** Chiffres reçus de Claude pendant un tour (`rate_limit_event`) : gardés, et l'interface est prévenue. */
+export function noterLimites(info: InfoLimites): void {
+  if (lireReglagesFichier().auth === 'cle') return;
+  const w = info.unifiedWindows;
+  const refus = (type: string) => info.status === 'rejected' && info.rateLimitType === type;
+  if (!w?.five_hour && !w?.seven_day && !refus('five_hour') && !refus('seven_day')) return;
+  const d = dernier()?.valeur;
+  const lire = (type: 'five_hour' | 'seven_day', avant: JaugeUsage | null) =>
+    fusionner(aJour(avant), w?.[type] ?? (refus(type) ? { resetsAt: info.resetsAt } : undefined), refus(type));
+  garder({ cinqHeures: lire('five_hour', d?.cinqHeures ?? null), semaine: lire('seven_day', d?.semaine ?? null) });
+  envoyer('claude:usageChange');
+}
+
 export async function lireUsageClaude(): Promise<UsageClaude | null> {
   // Clé API : pas de limites d'abonnement → la dépense notée par Lupo.
   if (lireReglagesFichier().auth === 'cle') return { cinqHeures: null, semaine: null, depense: lireDepense() };
   const d = dernier();
-  if (d && Date.now() - d.le < 60_000) return d.valeur;
+  if (d && Date.now() - d.le < 45_000) return d.valeur;
   if (Date.now() < pasAvant) return secours();
   const t = jeton();
   if (!t) return secours(); // jeton périmé : Claude Code le renouvelle au prochain message d'un agent

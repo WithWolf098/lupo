@@ -186,6 +186,8 @@ export const RACCOURCIS: { touches: string; action: string; groupe: string }[] =
   { touches: 'Ctrl+Maj+A', action: 'Ajouter un agent Claude', groupe: 'Projet' },
   { touches: 'Ctrl+Maj+G', action: 'Section Agents', groupe: 'Projet' },
   { touches: 'Ctrl+Maj+J', action: 'Section Jeu (tableau de bord)', groupe: 'Projet' },
+  { touches: 'Ctrl+Maj+E', action: 'Aller à l’agent suivant qui t’attend', groupe: 'Projet' },
+  { touches: 'Ctrl+Maj+F', action: 'Agrandir / réduire le chat actif', groupe: 'Projet' },
   { touches: 'Ctrl+B', action: 'Afficher / cacher les fichiers', groupe: 'Projet' },
   { touches: 'Ctrl+ù', action: 'Afficher / cacher le terminal', groupe: 'Projet' },
   { touches: 'Ctrl+S', action: 'Enregistrer le fichier', groupe: 'Éditeur' },

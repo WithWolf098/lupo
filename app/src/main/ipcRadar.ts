@@ -1,30 +1,23 @@
 import { app, ipcMain } from 'electron';
 import * as path from 'node:path';
-import { Radar } from './radar';
+import { RadarClient, type RadarDistant } from './radarClient';
 import { journaliser } from './journal';
 import { envoyer, etat } from './etat';
 import { lireJeu } from './placeRoblox';
 import { VideosThemes } from './videosTheme';
 import { CoupsDeCoeur } from './coupsDeCoeur';
 
-let radar: Radar | null = null;
+let radar: RadarClient | null = null;
 
-/** Radar Roblox : relevés en arrière-plan tant que Lupo est ouvert (pas en mode test, sauf LOGICIEL_TEST_RADAR). */
+/** Radar Roblox (dans son propre thread, voir `radarClient.ts`) : relevés en arrière-plan tant que Lupo est ouvert (pas en mode test, sauf LOGICIEL_TEST_RADAR). */
 export function brancherIpcRadar(): void {
-  try {
-    radar = new Radar(
-      path.join(app.getPath('userData'), 'radar'),
-      (e) => envoyer('radar:etat', e),
-      (m) => journaliser('main', 'avertissement', m),
-      (a) => envoyer('radar:alertes', a),
-      (r) => envoyer('radar:recap', r),
-    );
-  } catch (e) {
-    journaliser('main', 'erreur', `Radar : base illisible (${(e as Error).message})`);
-  }
-  // Tes jeux = projets reliés à un jeu Roblox (panneau Roblox) : alertes « concurrent devant » et « ton thème monte ».
-  if (radar)
-    radar.mesJeux = () => {
+  radar = new RadarClient(path.join(app.getPath('userData'), 'radar'), {
+    etat: (e) => envoyer('radar:etat', e),
+    alertes: (a) => envoyer('radar:alertes', a),
+    recap: (r) => envoyer('radar:recap', r),
+    journal: (m, grave) => journaliser('main', grave ? 'erreur' : 'avertissement', m),
+    // Tes jeux = projets reliés à un jeu Roblox (panneau Roblox) : alertes « concurrent devant » et « ton thème monte ».
+    mesJeux: () => {
       const vus = new Set<number>();
       return (etat.registre?.lire() ?? []).flatMap((p) => {
         if (!p.existe) return [];
@@ -34,17 +27,18 @@ export function brancherIpcRadar(): void {
         vus.add(id);
         return [{ id, nom: j?.nom || p.nom }];
       });
-    };
+    },
+  });
   const test = process.env.LOGICIEL_TEST_RADAR;
-  if (radar && (!process.env.LOGICIEL_CAPTURE || test)) radar.demarrer(test ? Number(test) || 0 : 20_000);
+  if (!process.env.LOGICIEL_CAPTURE || test) radar.demarrer(test && test !== 'auto' ? Number(test) || 0 : undefined);
 
   const videos = new VideosThemes(path.join(app.getPath('userData'), 'radar'));
   const h = ipcMain.handle.bind(ipcMain);
-  const r = () => {
+  const r = (): RadarDistant => {
     if (!radar) throw new Error('Le radar n’a pas pu ouvrir sa base de données (voir le journal d’erreurs).');
-    return radar;
+    return radar.api;
   };
-  h('radar:etat', () => r().lireEtat());
+  h('radar:etat', () => radar?.lireEtat());
   h('radar:liste', () => r().liste());
   h('radar:detail', (_e, id: number) => r().detail(Number(id)));
   h('radar:relever', () => r().releverMaintenant());
@@ -79,8 +73,8 @@ export function brancherIpcRadar(): void {
 }
 
 /** Le radar ouvert (null si sa base n'a pas pu s'ouvrir) : outil marche_roblox des agents. */
-export function radarOuvert(): Radar | null {
-  return radar;
+export function radarOuvert(): RadarDistant | null {
+  return radar?.disponible ? radar.api : null;
 }
 
 export function arreterRadar(): void {

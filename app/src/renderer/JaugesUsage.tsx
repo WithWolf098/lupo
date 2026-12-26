@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
-import type { DepenseClaude, JaugeUsage, UsageClaude } from '../shared/api';
+import type { DepenseClaude, JaugeUsage, QuotaChatgpt, UsageClaude } from '../shared/api';
 import { api } from './api';
+import { LIEN_USAGE } from './Chatgpt';
 import { langueActuelle, t } from './i18n';
+import { relireQuotaChatgpt, useQuotaChatgpt } from './quotaChatgpt';
 
 /** Durée restante avant la remise à zéro : « 2 h 15 », « 35 min », « 3 j 4 h ». */
 function dans(reset: number | null): string {
@@ -20,7 +22,7 @@ function ilYa(le: number): string {
   return t('il y a {n} min', { n: min });
 }
 
-function Jauge({ nom, j, ancien }: { nom: string; j: JaugeUsage | null; ancien?: number }) {
+function Jauge({ nom, j, ancien, info }: { nom: string; j: JaugeUsage | null; ancien?: number; info?: string }) {
   const pct = j ? Math.round(j.pct) : 0;
   const niveau = j ? (pct >= 90 ? 'rouge' : pct >= 75 ? 'orange' : '') : 'inconnue';
   const reset = j ? dans(j.reset) : '';
@@ -30,6 +32,7 @@ function Jauge({ nom, j, ancien }: { nom: string; j: JaugeUsage | null; ancien?:
     if (ancien > 0) lignes.push(t('Chiffres lus {quand}', { quand: ilYa(ancien) }));
     lignes.push(t('Se met à jour au prochain message d’un agent (connexion Claude à renouveler ou service occupé).'));
   }
+  if (info) lignes.push(info);
   return (
     <span className={`jauge-usage ${niveau}`} title={lignes.join('\n')}>
       <span className="jauge-nom">{nom}</span>
@@ -79,8 +82,56 @@ function Depense({ d }: { d: DepenseClaude }) {
   );
 }
 
-/** Jauges d'usage de l'abonnement Claude (5 h + semaine), ou dépense en clé API, au centre de la barre du bas. Cachées si indisponibles. */
-export function JaugesUsage() {
+/** « 5 h », « Semaine », sinon la durée de la fenêtre. */
+function nomFenetre(minutes: number): string {
+  if (minutes === 10080) return t('Semaine');
+  return minutes >= 1440 ? t('{n} j', { n: Math.round(minutes / 1440) }) : t('{n} h', { n: Math.round(minutes / 60) });
+}
+
+/**
+ * Limites de l'abonnement ChatGPT, lues par le Codex de ce PC (OpenAI ne les donne pas avec « Continuer avec ChatGPT »).
+ * Codex absent, pas connecté ou sur un autre compte : un lien vers la page d'usage de ChatGPT à la place.
+ */
+function JaugesChatgpt() {
+  const garde = useQuotaChatgpt();
+  const [, revoir] = useState(0);
+  useEffect(() => {
+    relireQuotaChatgpt();
+    const id = setInterval(() => {
+      revoir((n) => n + 1); // remise à zéro passée
+      if (!document.hidden) relireQuotaChatgpt();
+    }, 60_000);
+    return () => clearInterval(id);
+  }, []);
+  const connues = (garde?.fenetres ?? []).filter((q) => q.minutes > 0);
+  const jauge = (q: QuotaChatgpt): JaugeUsage =>
+    q.retour > 0 && q.retour <= Date.now() ? { pct: 0, reset: null } : { pct: Math.max(0, Math.min(100, q.pourcent)), reset: q.retour || null };
+  if (!garde || !connues.length)
+    return (
+      <span className="jauges-usage ia-chatgpt">
+        <a
+          className="jauge-lien"
+          href={LIEN_USAGE}
+          target="_blank"
+          rel="noreferrer"
+          title={t('Pour voir les jauges ici : connecte Codex au même compte ChatGPT (Réglages → Services).')}
+        >
+          {t('Voir l’usage ChatGPT')}
+        </a>
+      </span>
+    );
+  const info = [t('Chiffres lus {quand}', { quand: ilYa(garde.le) }), t('Se met à jour à chaque réponse de ChatGPT.')].join('\n');
+  return (
+    <span className="jauges-usage ia-chatgpt">
+      {connues.map((q) => (
+        <Jauge key={q.minutes} nom={nomFenetre(q.minutes)} j={jauge(q)} info={info} />
+      ))}
+    </span>
+  );
+}
+
+/** Jauges de l'IA du chat actif. Claude : abonnement (5 h + semaine), ou dépense en clé API, au centre de la barre du bas. Cachées si indisponibles. */
+export function JaugesUsage({ chatgpt }: { chatgpt?: boolean }) {
   const [usage, setUsage] = useState<UsageClaude | null>(null);
   const depense = !!usage?.depense;
 
@@ -95,15 +146,19 @@ export function JaugesUsage() {
         });
     lire();
     // La dépense est lue dans un fichier local : plus souvent (elle change à chaque fin de tour).
-    const id = setInterval(lire, depense ? 15_000 : 120_000);
+    const id = setInterval(lire, depense ? 15_000 : 60_000);
+    // Un agent travaille : Claude joint les chiffres à ses réponses, affichés tout de suite.
+    const arreter = api.surUsageClaude(lire);
     window.addEventListener('focus', lire);
     return () => {
       vivant = false;
       clearInterval(id);
+      arreter();
       window.removeEventListener('focus', lire);
     };
   }, [depense]);
 
+  if (chatgpt) return <JaugesChatgpt />;
   if (usage?.depense) return <Depense d={usage.depense} />;
   // Toujours affichées : « — » tant que rien n'a été lu, chiffres gardés (un peu pâles) si la lecture échoue.
   const ancien = usage ? usage.ancien : 0;

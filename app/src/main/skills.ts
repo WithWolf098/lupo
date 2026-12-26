@@ -29,6 +29,23 @@ export interface MetaSkillPerso {
   modifie?: string;
 }
 
+/** Skills donnés aussi à ChatGPT (outil `lire_methode`), utiles à un conseiller : ceux qui expliquent comment coder ou fabriquer n'en sont pas. */
+export const METHODES: Record<string, string> = {
+  'analyser-idee': 'juger une idée, un nom, une tendance ou un thème du radar',
+  diagnostic: 'lire les chiffres du jeu et trouver ce qui fait partir les joueurs',
+  equilibrage: 'prix, gains, progression, chances de loot',
+  monetisation: 'Game Passes, produits, boutique, règles de Roblox',
+  'miniatures-et-pubs': 'juger ou proposer une miniature, une icône, une pub, lire leurs chiffres',
+  'mises-a-jour': 'quoi ajouter ensuite, rythme, événements, annonces et notifications',
+  statistiques: 'quoi mesurer dans le jeu',
+  interfaces: 'juger ou concevoir un menu, une boutique, un HUD',
+  'ressenti-de-jeu': 'impact et plaisir des actions',
+  'modeles-de-jeux': 'plans de départ par genre (simulateur, obby, tycoon, pets, manches)',
+  planifier: 'découper un système en plan court',
+  'jeux-relies': 'faire passer les joueurs d’un jeu à l’autre',
+  'jeu-en-anglais': 'écrire un texte vu par les joueurs (bouton, nom, annonce, description)',
+};
+
 const dossierSources = () => ressource('skills');
 export const dossierPlugin = () => path.join(app.getPath('userData'), 'plugin-skills');
 export const dossierPerso = () => path.join(app.getPath('userData'), 'skills-perso');
@@ -61,9 +78,14 @@ export function listerSkillsPerso(): (EntreeCatalogue & MetaSkillPerso)[] {
     .sort((a, b) => (a.cree ?? '').localeCompare(b.cree ?? ''));
 }
 
-export function listerSkills(desactives: string[] = []): InfoSkill[] {
+/** `desactivesChatgpt` : choix à part de ceux de Claude ; les skills perso (fabriquer un asset) restent à Claude. */
+export function listerSkills(desactives: string[] = [], desactivesChatgpt: string[] = []): InfoSkill[] {
   return [
-    ...catalogue().map((s) => ({ ...s, actif: !desactives.includes(s.id) })),
+    ...catalogue().map((s) => ({
+      ...s,
+      actif: !desactives.includes(s.id),
+      ...(Object.hasOwn(METHODES, s.id) ? { chatgpt: !desactivesChatgpt.includes(s.id) } : {}),
+    })),
     ...listerSkillsPerso().map((s) => ({
       id: s.id,
       titre: s.titre,

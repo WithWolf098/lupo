@@ -1,3 +1,4 @@
+import { serviceMaquette, texteMaquette } from './maquettes';
 import { ipcMain } from 'electron';
 import * as path from 'node:path';
 import { estCinematique, estModeleJson } from '../shared/api';
@@ -7,6 +8,7 @@ import { capturerStudio } from './captureStudio';
 import { arbreStudio, codeStudio, logsStudio, playtestStudio, verifierMapStudio } from './outilsStudio';
 import { avecStudio, libererStudio, nomAgentStudio } from './reservationStudio';
 import {
+  apercuAgents,
   chercherConversations,
   ecrireConversation,
   ecrireFiche,
@@ -82,6 +84,8 @@ export function brancherIpcClaude(): void {
             style: () => styleDuProjet(projet),
             styles: () => optionsStyles(ressource('styles3d')),
             choisirStyle: (choix, avecExemple) => appliquerChoixStyle(projet, choix, avecExemple),
+            serviceMaquette: () => serviceMaquette(),
+            texteMaquette: (type, objet, id) => texteMaquette(projet, type, objet, id),
             da: () => daDuProjet(projet),
             modifierDa: (c) => modifierDa(projet, c),
           },
@@ -203,5 +207,11 @@ export function brancherIpcClaude(): void {
   h('conv:renommer', (_e, chemin: string, id: string, titre: string) => renommerConversation(projetOuvert(chemin), id, titre));
   h('conv:chercher', (_e, chemin: string, texte: string) => chercherConversations(projetOuvert(chemin), texte));
   h('conv:ouvertes', (_e, chemin: string) => lireOuvertes(projetOuvert(chemin)));
+  // Projet fermé accepté s'il est dans la liste des projets : on ne lit que les noms des agents.
+  h('conv:apercu', (_e, chemin: string) => {
+    const p = etat.registre.lire().find((x) => x.chemin === chemin);
+    if (!p) throw new Error('Projet inconnu');
+    return apercuAgents(p.chemin);
+  });
   h('conv:ecrireOuvertes', (_e, chemin: string, o: ConversationsOuvertes) => ecrireOuvertes(projetOuvert(chemin), o));
 }

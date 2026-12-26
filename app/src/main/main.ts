@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import type { DemandeRenduApercu, OptionExemple, OptionsPlancheAnimation, PropositionDa, ReponsePermission } from '../shared/api';
 import { daDuProjet, modifierDa, texteDa } from './da';
 import { texteExemple } from './claude';
+import { brancherIpcMaquettes, serviceMaquette, texteMaquette } from './maquettes';
 import { appliquerChoixStyle, optionsStyles, styleDuProjet } from './styles3d';
 import { Blender } from './blender';
 import { definirBlenderManuel, rafraichirPath } from './services';
@@ -27,6 +28,7 @@ import { brancherIpcProjets, chargerStockage } from './ipcProjets';
 import { brancherIpcJeu } from './ipcJeu';
 import { type ArgsRetouche, brancherIpcImages, cheminModeleIa, imageVersEcran, retoucherImage } from './images';
 import { brancherIpcClaude } from './ipcClaude';
+import { brancherIpcChatgpt, fermerChatgpt } from './ipcChatgpt';
 import { brancherIpcReglages } from './ipcReglages';
 import { verifierMisesAJour } from './miseAJour';
 import { brancherNotifications } from './notifications';
@@ -179,11 +181,11 @@ function creerFenetre(): void {
             if (r.demande === demande && r.decision === 'exemple')
               console.log(
                 '[test] réponse à l’agent →',
-                texteExemple(t.type, t.objet, r, [...l.duGenre, ...l.autres]),
-                t.type === 'modele3d' ? appliquerChoixStyle(t.projet, r.style, r.mode !== 'aucun' && !!r.exemple) : '',
+                r.mode === 'maquette' && r.exemple ? texteMaquette(t.projet, t.type, t.objet, r.exemple) : texteExemple(t.type, t.objet, r, [...l.duGenre, ...l.autres]),
+                t.type === 'modele3d' ? appliquerChoixStyle(t.projet, r.style, r.mode !== 'aucun' && r.mode !== 'maquette' && !!r.exemple) : '',
               );
           });
-          const carte = ({ id, nom, genre, image, monJeu, note }: OptionExemple) => ({ id, nom, genre, image, monJeu, note });
+          const carte = ({ id, source, nom, genre, image, monJeu, note }: OptionExemple) => ({ id, source, nom, genre, image, monJeu, note });
           const styles = t.type === 'modele3d' ? { style: styleDuProjet(t.projet), styles: optionsStyles(ressource('styles3d')) } : {};
           envoyer('claude:ev', t.projet, 'principal', {
             t: 'exemples',
@@ -193,6 +195,7 @@ function creerFenetre(): void {
             genre: l.genre,
             duGenre: l.duGenre.map(carte),
             autres: l.autres.map(carte),
+            maquette: serviceMaquette(),
             ...styles,
           });
           await pause(500);
@@ -358,6 +361,7 @@ app.whenReady().then(() => {
   brancherIpcJeu();
   brancherIpcImages();
   brancherIpcClaude();
+  brancherIpcChatgpt();
   brancherIpcReglages();
   brancherIpcRadar();
   brancherIpcStats();
@@ -365,6 +369,7 @@ app.whenReady().then(() => {
   brancherIpcErreurs();
   brancherIpcAnnonces();
   brancherIpcInspirations();
+  brancherIpcMaquettes();
   installerPluginStudio();
   demarrerServeurStudio((e) => envoyer('studio:etat', e));
   brancherSynchro((projet, e) => envoyer('synchro:etat', projet, e));
@@ -412,6 +417,7 @@ app.whenReady().then(() => {
 app.on('before-quit', () => session.defaultSession.flushStorageData());
 // app.quit() n'émet pas window-all-closed : arrêter ici les compilateurs cachés de la synchro.
 app.on('will-quit', () => {
+  fermerChatgpt();
   viderAttente(); // versions en attente créées avant de partir
   arreterRadar();
   arreterDiscord();

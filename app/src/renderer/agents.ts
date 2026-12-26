@@ -1,4 +1,5 @@
 import { createContext, useContext, useSyncExternalStore } from 'react';
+import { fermerMaquette } from './maquettes';
 import type {
   AssetJoint,
   ContexteConversation,
@@ -6,10 +7,12 @@ import type {
   ConversationsOuvertes,
   Equipe,
   EvenementClaude,
+  Fournisseur,
   ImageJointe,
   InfoConversation,
   ModePermission,
   Question,
+  QuotaChatgpt,
   RoleAgent,
   TypeAssetProjet,
   GenreJeu,
@@ -23,8 +26,9 @@ import type {
   PropositionDa,
 } from '../shared/api';
 import { CONSIGNE_FICHE, NOMS_STYLES_3D } from '../shared/api';
-import { effortAuDessus, effortDe, type ResultatRoutage } from '../shared/routage';
+import { effortAuDessus, effortChatgpt, effortDe, type ResultatRoutage } from '../shared/routage';
 import { dureeCache } from './couts';
+import { noterQuotaChatgpt, relireQuotaChatgpt } from './quotaChatgpt';
 import { api, messageErreur, nomDe } from './api';
 import { lirePrefs } from './prefs';
 import { notifierBureau } from './notifier';
@@ -79,6 +83,8 @@ export type Element =
       /** Modèle 3D : style du jeu (null = à choisir sur la carte) et vignettes des styles. */
       style?: Style3D | null;
       styles?: OptionStyle3D[];
+      /** IA d'images pour une maquette (null = aucune active ; absent = ancienne carte). */
+      maquette?: string | null;
       statut?: string;
     }
   // Direction artistique du jeu (outil choisir_da) ; palette = couleurs choisies (montrées une fois répondu)
@@ -140,8 +146,14 @@ export interface Agent {
   fiche?: { par: 'agent'; depuis: number; derniers: string } | { par: 'haiku' };
   /** « Repartir d'ici » : la prochaine session reprend une copie coupée à ce message (uuid). */
   fourche?: string;
+  /** Absent = Claude. ChatGPT conseille et lit le projet : aucune demande automatique ne part chez lui. */
+  fournisseur?: Fournisseur;
+  /** ChatGPT : limites de l'abonnement, à la dernière mesure. */
+  quota?: QuotaChatgpt[];
   /** Choix automatique en cours (classement ou réponse rapide) : le bouton Stop l'annule. */
   routage?: boolean;
+  /** Réponse finie pas encore vue (carte « ✓ Terminé » du mode Focus) ; pas enregistré. */
+  fini?: boolean;
 }
 
 let n = 0;
@@ -255,9 +267,12 @@ export function etatDe(a: Agent): Etat {
   return 'pret';
 }
 
+/** Identifiant d'un agent d'après son numéro (le même à chaque ouverture du projet). */
+export const idAgent = (numero: number) => (numero === 1 ? 'principal' : `agent-${numero}`);
+
 function nouvelAgent(numero: number, modele = ''): Agent {
   return {
-    id: numero === 1 ? 'principal' : `agent-${numero}`,
+    id: idAgent(numero),
     numero,
     titre: '',
     elements: [],
@@ -281,7 +296,7 @@ function nouvelAgent(numero: number, modele = ''): Agent {
  * `coupee` : Claude répond encore. Si Lupo se ferme (ou plante) à ce moment, la conversation relue
  * le saura et proposera de reprendre la réponse.
  */
-const contenuDe = (a: Pick<Agent, 'titre' | 'sessionId' | 'mode' | 'modele' | 'effort' | 'elements' | 'enCours' | 'contexte' | 'fourche'>) => ({
+const contenuDe = (a: Pick<Agent, 'fournisseur' | 'titre' | 'sessionId' | 'mode' | 'modele' | 'effort' | 'elements' | 'enCours' | 'contexte' | 'fourche'>) => ({
   titre: a.titre,
   sessionId: a.sessionId,
   mode: a.mode,
@@ -291,13 +306,19 @@ const contenuDe = (a: Pick<Agent, 'titre' | 'sessionId' | 'mode' | 'modele' | 'e
   ...(a.enCours ? { coupee: true } : {}),
   ...(a.contexte && !a.contexte.estime ? { contexte: a.contexte } : {}),
   ...(a.fourche ? { fourche: a.fourche } : {}),
+  ...(a.fournisseur ? { fournisseur: a.fournisseur } : {}),
 });
 
 const TEXTE_COUPE = 'Lupo a été fermé pendant que Claude répondait : sa réponse a été coupée.';
 const TEXTE_PAUSE = 'En pause : le travail reprendra là où il s’est arrêté.';
 
+/** Qui répond : « Claude » ou « ChatGPT ». */
+export const nomIa = (a: { fournisseur?: Fournisseur }) => (a.fournisseur === 'chatgpt' ? 'ChatGPT' : 'Claude');
+
 /** Nom affiché d'un agent : « Claude #2 ». */
-export const nomAgent = (a: Pick<Agent, 'numero'>) => `Claude #${a.numero}`;
+export const nomAgent = (a: Pick<Agent, 'numero' | 'fournisseur'>) => `${nomIa(a)} #${a.numero}`;
+
+const CLE_MODELE_CHATGPT = 'lupo.chatgpt.modele';
 
 /** Rôle relu sur le disque (fichier modifié à la main : on ne garde que ce qui est valide). */
 function roleValide(r: unknown): RoleAgent | undefined {
@@ -359,14 +380,16 @@ export class Magasin {
         for (const entree of o.agents) {
           const { numero, conversation, role } = entree;
           if (!Number.isInteger(numero) || numero < 1 || agents.some((a) => a.numero === numero)) continue;
-          // Ancien agent Codex, Grok… (retirés de Lupo) : pas rouvert.
-          if ((entree as { type?: unknown }).type) continue;
-          let a = nouvelAgent(numero, modele);
+          // Ancien agent Codex, Grok… (retirés de Lupo) : pas rouvert. L'agent principal est toujours Claude.
+          const chatgpt = entree.type === 'chatgpt';
+          if (entree.type && (!chatgpt || numero === 1)) continue;
+          let a = chatgpt ? this.nouveauChatgpt(numero) : nouvelAgent(numero, modele);
           const r = roleValide(role);
           if (r) a.role = r;
           if (conversation) {
             try {
-              a = { ...a, ...this.depuisConversation(await api.lireConversation(this.projet, conversation)) };
+              const c = await api.lireConversation(this.projet, conversation);
+              if (c.fournisseur === a.fournisseur) a = { ...a, ...this.depuisConversation(c) };
             } catch {
               // conversation supprimée entre-temps : agent vide
             }
@@ -394,6 +417,7 @@ export class Magasin {
     let elements = depuisDisque(c.elements as Element[]);
     if (c.coupee) elements = [...elements, { k: 'info', id: uid(), texte: TEXTE_COUPE, reprise: true }];
     const a = {
+      fournisseur: c.fournisseur,
       conversation: c.id,
       cree: c.cree,
       titre: c.titre,
@@ -407,7 +431,7 @@ export class Magasin {
       // Conversation reprise : le cache est encore chaud si elle a été modifiée il y a moins d'une heure.
       chaud: c.sessionId ? Date.parse(c.modifie) || 0 : 0,
       // Jamais mesurée (conversation d'avant cette fonction) : estimée depuis le texte, pour le bandeau.
-      contexte: c.contexte ?? (c.sessionId ? estimerContexte(elements, c.modele) : undefined),
+      contexte: c.contexte ?? (c.sessionId && !c.fournisseur ? estimerContexte(elements, c.modele) : undefined),
       fourche: typeof c.fourche === 'string' ? c.fourche : undefined,
       alerteIgnoree: undefined,
       fiche: undefined,
@@ -483,7 +507,7 @@ export class Magasin {
       api.ecrireConversation(this.projet, { id, cree: a.cree, modifie: new Date().toISOString(), ...contenu }).catch(() => this.ecrites.delete(id));
     }
     const o: ConversationsOuvertes = {
-      agents: this.agents.map((a) => ({ numero: a.numero, conversation: a.elements.length ? a.conversation : null, ...(a.role ? { role: a.role } : {}) })),
+      agents: this.agents.map((a) => ({ numero: a.numero, conversation: a.elements.length ? a.conversation : null, ...(a.role ? { role: a.role } : {}), ...(a.fournisseur ? { type: a.fournisseur } : {}) })),
       actif: this.agents.find((a) => a.id === this.actif)?.numero ?? 1,
       ...(this.pause ? { pause: { agents: this.pause.agents, date: this.pause.date } } : {}),
     };
@@ -508,7 +532,11 @@ export class Magasin {
     const encore = this.agents.find((a) => a.conversation === id);
     if (encore) return this.activer(encore.id);
     let cible = this.agents.find((a) => a.id === agentId);
-    if (!cible || cible.enCours || enAttente(cible)) cible = this.agents.find((a) => a.id === this.ajouter());
+    // Une conversation ne change pas d'IA : celle de ChatGPT s'ouvre dans un agent ChatGPT, celle de Claude chez Claude.
+    if (!cible || cible.enCours || enAttente(cible) || cible.fournisseur !== c.fournisseur) {
+      const nouveau = c.fournisseur === 'chatgpt' ? this.ajouterChatgpt() : this.ajouter();
+      cible = this.agents.find((a) => a.id === nouveau);
+    }
     else void api.fermerAgent(this.projet, cible.id); // l'ancienne session Claude de cet agent s'arrête
     if (!cible) return;
     this.maj(cible.id, () => this.depuisConversation(c));
@@ -536,8 +564,15 @@ export class Magasin {
   configurer(modele: string, parCle: boolean) {
     this.parCle = parCle;
     this.modeleDefaut = modele;
-    this.agents = this.agents.map((a) => (a.elements.length ? a : { ...a, modele }));
+    this.agents = this.agents.map((a) => (a.elements.length || a.fournisseur ? a : { ...a, modele }));
     this.publier();
+  }
+
+  /** Chats affichés à l'écran : leur « Terminé » a été vu. */
+  marquerVus(ids: string[]) {
+    if (!this.agents.some((a) => a.fini && ids.includes(a.id))) return;
+    this.agents = this.agents.map((a) => (a.fini && ids.includes(a.id) ? { ...a, fini: undefined } : a));
+    this.publier(false);
   }
 
   activer(id: string) {
@@ -548,7 +583,20 @@ export class Magasin {
   /** Ajoute un agent Claude (avec un rôle, pour une équipe). */
   ajouter(role?: RoleAgent): string {
     const numero = Math.max(...this.agents.map((a) => a.numero)) + 1;
-    const a: Agent = { ...nouvelAgent(numero, this.modeleDefaut ?? this.agents[0]?.modele ?? ''), ...(role ? { role } : {}) };
+    const a: Agent = { ...nouvelAgent(numero, this.modeleDefaut ?? this.agents.find((x) => !x.fournisseur)?.modele ?? ''), ...(role ? { role } : {}) };
+    this.agents = [...this.agents, a];
+    this.actif = a.id;
+    this.publier();
+    return a.id;
+  }
+
+  private nouveauChatgpt(numero: number): Agent {
+    return { ...nouvelAgent(numero, localStorage.getItem(CLE_MODELE_CHATGPT) ?? ''), fournisseur: 'chatgpt' };
+  }
+
+  /** Ajoute un agent ChatGPT (conseiller, lecture seule). */
+  ajouterChatgpt(): string {
+    const a = this.nouveauChatgpt(Math.max(...this.agents.map((x) => x.numero)) + 1);
     this.agents = [...this.agents, a];
     this.actif = a.id;
     this.publier();
@@ -559,7 +607,7 @@ export class Magasin {
 
   /** Lance une équipe : les Claude encore vides (#1 d'abord) prennent les rôles, les autres membres sont ajoutés. */
   lancerEquipe(e: Equipe) {
-    const libres = this.agents.filter((a) => !a.elements.length && !a.enCours && !a.sessionId).map((a) => a.id);
+    const libres = this.agents.filter((a) => !a.fournisseur && !a.elements.length && !a.enCours && !a.sessionId).map((a) => a.id);
     for (const m of e.membres) {
       const libre = libres.shift();
       if (libre) this.agents = this.agents.map((a) => (a.id === libre ? { ...a, role: m.role } : a));
@@ -691,6 +739,7 @@ export class Magasin {
       alerteIgnoree: undefined,
       fiche: undefined,
       fourche: undefined,
+      fini: undefined,
     }));
   }
 
@@ -707,7 +756,7 @@ export class Magasin {
    */
   async nouvelleAvecFiche(id: string) {
     const a = this.agents.find((x) => x.id === id);
-    if (!a || a.enCours || a.fiche || enAttente(a) || !a.elements.length) return;
+    if (!a || a.fournisseur || a.enCours || a.fiche || enAttente(a) || !a.elements.length) return;
     const froid = !a.sessionId || !a.chaud || Date.now() > a.chaud + dureeCache(a.contexte);
     const derniers = derniersEchanges(a.elements);
     if (!froid) {
@@ -818,6 +867,15 @@ export class Magasin {
     // /clear n'existe pas dans une session pilotée par Lupo : on repart nous-mêmes d'une conversation vide.
     const joint = !!(jointes.images?.length || jointes.fichiers?.length || jointes.assets?.length);
     if (/^\/clear\s*$/i.test(texte) && !joint) return this.vider(id);
+    if (a.fournisseur) {
+      // ChatGPT : pas de voie rapide. Un message glissé pendant un tour garde l'effort de ce tour.
+      const dernier = [...a.elements].reverse().find((x): x is Extract<Element, { k: 'user' }> => x.k === 'user' && !x.pendant);
+      const precedent = dernier?.route?.effort ?? '';
+      if (a.effort || !lirePrefs().routageAuto) return this.envoyerAgent(id, texte, jointes, { ...o, effort: a.effort });
+      if (pendant) return this.envoyerAgent(id, texte, jointes, { ...o, effort: precedent });
+      const choix = effortChatgpt(texte, { bouton: !!o.visible, jointes: joint, precedent });
+      return this.envoyerAgent(id, texte, jointes, { ...o, effort: choix.effort, route: choix.effort ? choix : undefined });
+    }
     const auto = !!o.router && lirePrefs().routageAuto && !pendant;
     const passationEnAttente = !a.sessionId && a.elements.some((x) => x.k === 'passation') && !a.elements.some((x) => x.k === 'user');
     if (auto && !o.plusEffort && !joint && !passationEnAttente && !/^\/\S/.test(texte)) return this.router(id, texte);
@@ -871,6 +929,7 @@ export class Magasin {
       this.maj(id, (x) => ({
         enCours: false,
         routage: false,
+        fini: true,
         elements: [...x.elements, { k: 'rapide', id: uid(), question: texte, texte: reponse, modele, coutUsd: r.coutUsd, raison: r.route.raison }],
       }));
       this.enregistrer();
@@ -951,6 +1010,16 @@ export class Magasin {
     }));
     this.enregistrer();
     try {
+      if (a.fournisseur === 'chatgpt') {
+        await api.envoyerChatgpt(this.projet, id, pourClaude, {
+          modele: a.modele,
+          effort: o.effort,
+          reprendre: a.sessionId ?? undefined,
+          images: images.length ? images : undefined,
+          role: this.texteRole(a),
+        });
+        return;
+      }
       // sessionId : reprise de la conversation si aucune session Claude ne tourne pour cet agent
       // (après un relancement de Lupo ou une conversation rouverte) ; ignoré sinon.
       // fourche : « Repartir d'ici » (copie coupée à ce message), seulement à la création de la session.
@@ -984,7 +1053,7 @@ export class Magasin {
       this.enregistrer();
       return this.suiteRoutage(id);
     }
-    void api.interrompreClaude(this.projet, id);
+    void (a?.fournisseur === 'chatgpt' ? api.interrompreChatgpt(this.projet, id) : api.interrompreClaude(this.projet, id));
   }
 
   toutArreter() {
@@ -1006,8 +1075,11 @@ export class Magasin {
   }
 
   changerModele(id: string, modele: string) {
-    const avant = this.agents.find((a) => a.id === id)?.modele ?? '';
+    const a = this.agents.find((x) => x.id === id);
+    const avant = a?.modele ?? '';
     this.maj(id, () => ({ modele }));
+    // ChatGPT : pris au prochain message, et gardé pour ses prochaines fenêtres.
+    if (a?.fournisseur) return localStorage.setItem(CLE_MODELE_CHATGPT, modele);
     api
       .changerModele(this.projet, id, modele)
       .then(() => {
@@ -1019,8 +1091,10 @@ export class Magasin {
   }
 
   changerEffort(id: string, effort: string) {
-    const avant = this.agents.find((a) => a.id === id)?.effort ?? '';
+    const a = this.agents.find((x) => x.id === id);
+    const avant = a?.effort ?? '';
     this.maj(id, () => ({ effort }));
+    if (a?.fournisseur) return; // ChatGPT : pris au prochain message
     api.changerEffort(this.projet, id, effort).catch((e) => this.refusReglage(id, { effort: avant }, e));
   }
 
@@ -1044,12 +1118,15 @@ export class Magasin {
 
   repondreExemple(id: string, demande: string, exemple: string | null, mode: ModeExemple, details?: string, style?: ChoixStyle3D) {
     api.repondrePermission(this.projet, id, { demande, decision: 'exemple', exemple, mode, details, style });
+    fermerMaquette(demande);
     this.els(id, (l) =>
       l.map((x) => {
         if (x.k !== 'exemples' || x.demande !== demande) return x;
         const nom = [...x.duGenre, ...x.autres].find((o) => o.id === exemple)?.nom;
         const quoi =
-          mode === 'aucun' || !nom
+          mode === 'maquette'
+            ? 'Suivre la maquette'
+            : mode === 'aucun' || !nom
             ? 'Aucun exemple : créer de zéro'
             : `${mode === 'copier' ? 'Copier' : mode === 'modifier' ? 'Modifier' : 'Réutiliser la base de'} « ${nom} »`;
         const st = style
@@ -1074,7 +1151,7 @@ export class Magasin {
     const titre = `Agent ${agent.numero} · ${nomDe(this.projet)}`;
     // Fin du tour d'un agent interrompu par la Pause : ce n'est pas une erreur, on note « En pause ».
     if ((ev.t === 'fin' || ev.t === 'erreur' || ev.t === 'arrete') && this.arretesPourPause.delete(id)) {
-      if (agent.enCours)
+      if (agent.enCours && !agent.fournisseur)
         void api.creerVersion(this.projet, `${agent.titre || 'Travail de l’agent'} (mis en pause)`, `Claude #${agent.numero}`, 'agent').catch(() => {});
       const sessionId = ev.t === 'fin' ? ev.sessionId : undefined;
       this.maj(id, (a) => ({
@@ -1092,15 +1169,20 @@ export class Magasin {
     else if (ev.t === 'validation') prevenir(t('« {nom} » attend ta validation.', { nom: ev.nom }));
     else if (ev.t === 'fin' && !ev.suite) prevenir(ev.erreur ? t('S’est arrêté sur une erreur.') : t('A terminé.'));
     // Fin d'un tour : version du projet nommée d'après la demande (rien n'est créé si aucun fichier n'a changé).
-    if ((ev.t === 'fin' || ev.t === 'erreur' || ev.t === 'arrete') && agent.enCours) {
+    // ChatGPT ne modifie rien : une version à son nom prendrait le travail d'un autre agent.
+    if ((ev.t === 'fin' || ev.t === 'erreur' || ev.t === 'arrete') && agent.enCours && !agent.fournisseur) {
       const demande = [...agent.elements].reverse().find((x): x is Extract<Element, { k: 'user' }> => x.k === 'user');
       const texte = demande?.texte.split('\n').find((l) => l.trim()) ?? agent.titre;
       void api.creerVersion(this.projet, texte || 'Travail de l’agent', `Claude #${agent.numero}`, 'agent').catch(() => {});
     }
+    if (agent.fournisseur === 'chatgpt' && (ev.t === 'fin' || ev.t === 'erreur' || ev.t === 'arrete')) relireQuotaChatgpt();
     switch (ev.t) {
       case 'init':
         // Une copie (« Repartir d'ici ») a maintenant sa propre session : la fourche a servi.
         return this.maj(id, (a) => ({ sessionId: ev.sessionId, commandes: ev.commandes ?? a.commandes, fourche: undefined }));
+      case 'quota':
+        noterQuotaChatgpt(ev.fenetres);
+        return this.maj(id, () => ({ quota: ev.fenetres }));
       case 'contexte':
         // Mesure d'une session déjà remplacée (fiche de passation, conversation vidée) : ignorée.
         if (!agent.sessionId) return;
@@ -1167,6 +1249,7 @@ export class Magasin {
             autres: ev.autres,
             style: ev.style,
             styles: ev.styles,
+            maquette: ev.maquette,
           },
         ]);
       case 'da':
@@ -1179,6 +1262,7 @@ export class Magasin {
       case 'validationRepondue':
         return this.els(id, (l) => l.map((x) => (x.k === 'validation' && x.demande === ev.demande ? { ...x, statut: ev.statut } : x)));
       case 'demandeFermee':
+        fermerMaquette(ev.demande);
         return this.els(id, (l) => l.map((x) => (estDemande(x) && x.demande === ev.demande && !x.statut ? { ...x, statut: 'Annulé' } : x)));
       case 'fin': {
         const s = Math.round(ev.dureeMs / 1000);
@@ -1214,6 +1298,7 @@ export class Magasin {
             return;
           }
         }
+        if (!ev.erreur && !ev.arrete) this.maj(id, () => ({ fini: true }));
         // Message diffusé pendant ce tour : il part maintenant.
         const suivant = this.agents.find((a) => a.id === id)?.aEnvoyer;
         if (suivant) {
@@ -1248,9 +1333,9 @@ export function toutEnregistrer() {
 window.addEventListener('beforeunload', toutEnregistrer);
 
 /** Agents qui travaillent encore, tous projets confondus (avant de quitter Lupo). */
-export function agentsAuTravail(): { projet: string; numero: number; attente: boolean }[] {
-  const l: { projet: string; numero: number; attente: boolean }[] = [];
-  for (const m of magasins.values()) for (const a of m.agents) if (a.enCours) l.push({ projet: m.projet, numero: a.numero, attente: enAttente(a) });
+export function agentsAuTravail(): { projet: string; numero: number; nom: string; attente: boolean }[] {
+  const l: ReturnType<typeof agentsAuTravail> = [];
+  for (const m of magasins.values()) for (const a of m.agents) if (a.enCours) l.push({ projet: m.projet, numero: a.numero, nom: nomAgent(a), attente: enAttente(a) });
   return l;
 }
 
@@ -1268,6 +1353,9 @@ export function magasinDe(projet: string): Magasin {
 }
 // Pour les scripts du mode test (LOGICIEL_SCRIPT), comme window.__monaco.
 (window as unknown as { __lupoMagasin?: typeof magasinDe }).__lupoMagasin = magasinDe;
+
+/** Vrai si les agents du projet sont déjà chargés (ne jamais appeler `magasinDe` sur un projet fermé : il se chargerait vide). */
+export const magasinCharge = (projet: string) => magasins.has(projet);
 
 /** Projet fermé : on oublie ses agents (le processus principal les a déjà arrêtés). */
 export function oublierMagasin(projet: string) {

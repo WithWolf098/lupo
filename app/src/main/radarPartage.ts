@@ -62,10 +62,13 @@ const COLONNES = [
 const DU_RELEVE = ['nom', 'place', 'createur', 'createurId', 'createurType', 'genre', 'cree', 'maj', 'visites', 'favoris', 'joueurs', 'vu', 'suivi'];
 
 /**
- * Pause après un paquet d'écriture (SQLite bloque tout Lupo pendant ce temps) : on laisse à l'interface au moins le double
- * de la durée du paquet (et 30 ms), sinon les paquets s'enchaînent et l'application paraît figée.
+ * Entre deux paquets d'écriture : laisse passer les demandes en attente (ouvrir l'onglet, une fiche…). Courte, car le radar
+ * a son propre thread (`radarThread.ts`) : SQLite ne bloque plus que lui.
  */
-const respirer = (debut: number) => new Promise<void>((ok) => setTimeout(ok, Math.max(30, 2 * (Date.now() - debut))));
+export const respirer = () => new Promise<void>((ok) => setTimeout(ok, 2));
+
+/** Part faite d'une boucle de rowid `a` à `b`. */
+const part = (i: number, a: number | null, b: number) => Math.min(1, (i - (a ?? 1)) / Math.max(1, b - (a ?? 1)));
 
 function transaction(db: DatabaseSync, f: () => void): void {
   db.exec('BEGIN');
@@ -111,12 +114,12 @@ export function exporterLot(db: DatabaseSync, fichier: string, depuis: number, j
  * Lupo : fusionne une base du serveur (complète ou lot) dans la sienne. Le plus récent gagne, rien n'est effacé.
  * Par paquets (la base bloque Lupo pendant une écriture). Renvoie le premier relevé du serveur (âge de son historique).
  */
-/** `apresPaquet` : appelé entre deux paquets (le Lupo y fait recopier le journal WAL par son thread, voir radar.ts). */
+/** `apresPaquet` : appelé entre deux paquets avec l'avancement (0 à 1) ; le Lupo y fait recopier le journal WAL (voir radar.ts). */
 export async function fusionner(
   db: DatabaseSync,
   fichier: string,
   relevesDepuis: number,
-  apresPaquet: () => Promise<void> = async () => {},
+  apresPaquet: (avance: number) => Promise<void> = async () => {},
 ): Promise<{ jeux: number; releves: number; premier: number | null }> {
   db.prepare('ATTACH DATABASE ? AS s').run(fichier);
   try {
@@ -146,12 +149,11 @@ export async function fusionner(
       const st = db.prepare(`INSERT INTO jeux (${COLONNES.join(', ')}) SELECT ${COLONNES.join(', ')} FROM s.jeux WHERE id BETWEEN ? AND ?
                  ON CONFLICT(id) DO UPDATE SET ${maj.join(', ')}`);
       for (let i = 0; i < ids.length; i += 1_000) {
-        const debut = Date.now();
         transaction(db, () => {
           st.run(ids[i], ids[Math.min(i + 999, ids.length - 1)]);
         });
-        await respirer(debut);
-        await apresPaquet();
+        await respirer();
+        await apresPaquet(0.4 * Math.min(1, (i + 1_000) / ids.length));
       }
       jeux = ids.length;
       // Favoris : toujours suivis de près ici, même si le serveur ne les suit plus.
@@ -166,12 +168,11 @@ export async function fusionner(
          WHERE r.rowid BETWEEN ? AND ? AND r.t >= ? AND NOT EXISTS (SELECT 1 FROM releves x WHERE x.jeu = r.jeu AND x.t = r.t)`,
       );
       for (let i = b.a ?? 1; b.b !== null && i <= b.b; i += 10_000) {
-        const debut = Date.now();
         transaction(db, () => {
           releves += Number(st.run(i, i + 9_999, relevesDepuis).changes); // ~0,3 s par paquet (pas moins avec 5 000 : essayé le 2026-12-02)
         });
-        await respirer(debut);
-        await apresPaquet();
+        await respirer();
+        await apresPaquet(0.4 + 0.3 * part(i + 10_000, b.a, b.b));
       }
     }
     if (tables.has('jours')) {
@@ -179,12 +180,11 @@ export async function fusionner(
       const st = db.prepare(`INSERT INTO jours (jeu, jour, mediane, max, n) SELECT jeu, jour, mediane, max, n FROM s.jours WHERE rowid BETWEEN ? AND ?
                  ON CONFLICT(jeu, jour) DO UPDATE SET mediane = excluded.mediane, max = excluded.max, n = excluded.n WHERE excluded.n > jours.n`);
       for (let i = b.a ?? 1; b.b !== null && i <= b.b; i += 10_000) {
-        const debut = Date.now();
         transaction(db, () => {
           st.run(i, i + 9_999);
         });
-        await respirer(debut);
-        await apresPaquet();
+        await respirer();
+        await apresPaquet(0.7 + 0.3 * part(i + 10_000, b.a, b.b));
       }
     }
     if (tables.has('createurs'))

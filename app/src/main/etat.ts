@@ -6,6 +6,7 @@ import type { Inspirations } from './inspirations';
 import type { Blender } from './blender';
 import type { Registre } from './registre';
 import type { SessionClaude } from './claude';
+import type { SessionChatgpt } from './chatgpt';
 import { Terminaux } from './terminaux';
 import { libererStudio } from './reservationStudio';
 import { oublierFichiersAgent } from './fichiersAgents';
@@ -29,6 +30,8 @@ export const etat = {
 /** Projets ouverts (plusieurs à la fois, un onglet chacun) : clé normalisée → surveillant des fichiers. */
 export const projetsOuverts = new Map<string, fs.FSWatcher>();
 export const sessions = new Map<string, SessionClaude>(); // un Claude par agent et par projet (clé = cleSession)
+/** Conversations ChatGPT, à part : un changement de réglage de Claude ne les coupe pas. */
+export const sessionsChatgpt = new Map<string, SessionChatgpt>();
 /** Agents en plein tour (clé = cleSession) : pas de version automatique pendant ce temps. */
 export const agentsOccupes = new Set<string>();
 export const terminaux = new Terminaux();
@@ -78,6 +81,12 @@ export function fermerSession(projet?: string, agent?: string): void {
     const i = id.lastIndexOf('|');
     libererStudio(id.slice(0, i), id.slice(i + 1));
     oublierFichiersAgent(id.slice(0, i), id.slice(i + 1));
+  }
+  if (!projet) return;
+  for (const [id, s] of sessionsChatgpt) {
+    if (agent ? id !== prefixe : !id.startsWith(prefixe)) continue;
+    s.fermer();
+    sessionsChatgpt.delete(id);
   }
 }
 

@@ -37,7 +37,7 @@ Repères (GameAnalytics, plus de 500 jeux Roblox, 2025-2026 ; le repère « jeux
 - Nouveaux joueurs par jour ÷ joueurs actifs par jour : au-dessus de ~50 %, presque personne ne revient (le jeu vit des nouveaux).
 - Parties de moins de 60 s et % de payeurs : pas de repère public fiable. Comparer au repère « jeux similaires » de Creator Hub et à l'évolution du jeu lui-même dans le temps.
 
-Ce que l'algorithme de Roblox regarde (doc officielle « Discovery ») : lancer le jeu après l'avoir vu, **partir dans les 60 premières secondes (très négatif)**, jours de jeu (J1, J2-7, J8-28), temps de jeu (compté jusqu'à 60 min par jour), jeu entre amis, dépenses. Ce sont des moyennes par joueur : un petit jeu où les joueurs restent n'est pas pénalisé.
+Ce que l'algorithme de Roblox regarde (doc officielle « Discovery ») : lancer le jeu après l'avoir vu, **partir vite à la première partie (signal négatif, suivi en deux tranches : moins de 60 s, et 61 à 180 s)**, jours de jeu (J1, J2-7, J8-28), temps de jeu (compté jusqu'à 60 min par jour) ; ensuite le jeu entre amis, les parties qualifiées, les jours avec dépense et les Robux dépensés. Ce sont des moyennes par joueur : un petit jeu où les joueurs restent n'est pas pénalisé. Les joueurs venus des pubs n'y comptent pas.
 
 ### Assez de joueurs pour conclure ?
 - Marge d'erreur d'un pourcentage `p` mesuré sur `n` joueurs : `±1,96 × √(p(1−p)/n)`. Exemple : J1 = 20 % sur 200 nouveaux joueurs → ±5,5 points (donc « entre 14,5 % et 25,5 % »).
@@ -53,7 +53,7 @@ Parcourir **dans cet ordre** et s'arrêter au premier qui va mal (un problème e
 |---|---|---|---|
 | 1 | Technique | Plantages / OOM en hausse, FPS < 30 sur mobile, J1 téléphone sous les 2/3 du J1 PC (écart plus grand que la marge), pic après une mise à jour | Map trop lourde, fuite mémoire, script lourd à chaque image, bug de la dernière version |
 | 2 | Découverte | Beaucoup d'impressions, peu de clics ; exposition réduite signalée dans Creator Hub | Miniature par défaut ou peu claire, titre trompeur, jeu trop proche d'un autre |
-| 3 | Première minute | Beaucoup de parties de moins de 60 s | Promesse de la miniature non tenue, chargement long, rien à faire tout de suite, écran bloquant au spawn |
+| 3 | Premières minutes | Beaucoup de parties de moins de 60 s, ou de 61 à 180 s | Promesse de la miniature non tenue, chargement long, rien à faire tout de suite, écran bloquant au spawn |
 | 4 | Premiers pas / J1 | J1 bas ; une étape de l'entonnoir perd beaucoup plus que les autres | Tutoriel long ou à lire, objectif flou, première récompense trop tard, étape bloquante ou buggée |
 | 5 | J1 → J7 | J1 correct, J7 s'effondre (J7/J1 très bas) | Plus d'objectif à court / moyen terme, contenu vite épuisé, difficulté mal dosée |
 | 6 | J7 → J30 | J7 bon, J30 mauvais | Pas de contenu de fin, pas de raison sociale de revenir, pas de mises à jour |
@@ -77,7 +77,7 @@ Proposer **une correction (deux au maximum)**, celle qui vise la plus grosse fui
 - Bug après une mise à jour : proposer un retour arrière (Creator Hub → Places → Version History → Restore, puis publier et **redémarrer les serveurs**) pendant qu'on corrige.
 
 ### Découverte (dans Creator Hub, l'agent prépare, l'utilisateur publie)
-- Jamais la miniature par défaut (sinon : aucune recommandation sur l'accueil). 2 à 5 miniatures 1920×1080, fidèles au vrai jeu, l'essentiel loin du bas de l'image ; Roblox teste lui-même laquelle marche le mieux. Attendre ≥ 7 jours avant d'en changer.
+- Jamais la miniature par défaut (sinon : aucune recommandation sur l'accueil). 2 à 5 miniatures 1920×1080, fidèles au vrai jeu, l'essentiel loin du bas de l'image ; Roblox teste lui-même laquelle marche le mieux. En garder plusieurs actives et n'en changer qu'avec une grosse mise à jour. Critique d'image, icône, pubs : `lupo:miniatures-et-pubs`.
 - Titre et description sans promesse de Robux ni mots-clés sans rapport (Roblox réduit alors l'exposition).
 
 ### Première minute et premiers pas (J1)
@@ -138,7 +138,7 @@ Pour un bouton d'écran (Highlight ne marche pas sur une interface) : contour qu
 ### J1 → J7 et J30
 - Toujours un objectif visible **à court** (la minute), **moyen** (la session) et **long terme** (la semaine) : quêtes, paliers, collection.
 - J30 bas = surtout **manque de contenu de fin** (doc Roblox) : collection à compléter (Adopt Me : 4 animaux → Neon → Mega-Neon), classements, troc, guildes, tournois, rebirth.
-- Rythme tenable : petite mise à jour toutes les 2 à 4 semaines, grosse tous les 2 à 3 mois, un thème par mise à jour (Grow a Garden a abandonné l'événement chaque semaine : trop dur, joueurs lassés).
+- Rythme tenable : petite mise à jour toutes les 2 à 4 semaines, grosse tous les 2 à 3 mois, un thème par mise à jour (Grow a Garden a abandonné l'événement chaque semaine : trop dur, joueurs lassés). Choisir, annoncer et mesurer une mise à jour ou un événement : `lupo:mises-a-jour`.
 - Récompense quotidienne : utile seulement si elle sert le cœur du jeu (un test A/B public n'a montré aucun effet sinon). Série courte (cycle de 7 jours) qui **pardonne un jour raté** :
 
 ```ts

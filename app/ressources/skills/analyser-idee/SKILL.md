@@ -72,8 +72,8 @@ Dans le chat : seulement le verdict, le tableau court et la question « quelle p
 ## 7. Le plan pour sortir vite
 Une fois la piste choisie par l'utilisateur, charger `lupo:planifier` et présenter un plan **court** orienté vitesse (une tendance qui monte ne dure que quelques semaines) :
 - **Version 1 jouable** (3 à 5 étapes) : seulement la boucle et **la différence**, rien d'autre. Le reste (rebirth, raids, quêtes) attend que le jeu tienne ses joueurs — ces ajouts ne changent rien à une copie.
-- **Test rapide** : playtest restreint ou test public limité, puis lire la rétention (skill `lupo:diagnostic`). Ne pas payer de pub tant que J1 (joueurs qui reviennent le lendemain) n'est pas au-dessus de ~30 %.
-- **Icône et miniature** qui montrent le hook sans texte ; nom choisi à l'étape 5.
+- **Test rapide** : playtest restreint ou test public limité, puis lire la rétention (skill `lupo:diagnostic`). Pas de gros budget de pub tant que J1 (joueurs qui reviennent le lendemain) n'est pas au moins dans la médiane (≈ 10 %, repères de `lupo:diagnostic`) avec assez de joueurs pour conclure ; une petite campagne pour amener des testeurs est possible avant (`lupo:miniatures-et-pubs`).
+- **Icône et miniature** qui montrent le hook sans texte (`lupo:miniatures-et-pubs`) ; nom choisi à l'étape 5.
 - Rappeler que le radar suit déjà le thème si l'utilisateur l'ajoute en favori (onglet Radar → vue Favoris → « Suivre un thème »).
 
 ## Ton

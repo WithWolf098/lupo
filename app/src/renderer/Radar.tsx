@@ -20,8 +20,12 @@ import type {
   VideosTheme,
 } from '../shared/api';
 import { api, messageErreur } from './api';
-import { ICloche, IEquipe, IEtincelle, IEtoile, IExterne, ILoupe, IPause, ILecture, IPlus, IRetour, ISync, IX } from './icones';
+import { useChatgptPret } from './Chatgpt';
+import type { Destination } from './demandesAgent';
+import { Destinations, DestinationsNouveauProjet } from './Destinations';
+import { IChevron, ICloche, IEquipe, IEtincelle, IEtoile, IExterne, ILoupe, IPause, ILecture, IPlus, IRetour, ISync, IX } from './icones';
 import { langueActuelle, t } from './i18n';
+import { ChargementRadar } from './ChargementRadar';
 import { aBouge, badgeAlerte, dureeAbsence, fois, prendreOuvertureRadar, texteAlerte, type OuvertureRadar } from './radarAlertes';
 
 /**
@@ -325,7 +329,7 @@ const lienCreateur = (cle: string) => {
 };
 
 /** projet = chemin d'un projet existant, null = en créer un nouveau. */
-type OnPlan = (projet: string | null, texte: string) => void;
+type OnPlan = (projet: string | null, texte: string, dest: Destination) => void;
 
 export function Radar({ onPlan }: { onPlan: OnPlan }) {
   const [etat, setEtat] = useState<EtatRadar | null>(null);
@@ -571,13 +575,7 @@ export function Radar({ onPlan }: { onPlan: OnPlan }) {
           </div>
         </div>
         <div className="radar-actions">
-          {etat?.enCours ? (
-            <span className="pastille-etat travail" title={t('Le radar travaille en arrière-plan : tu peux continuer à utiliser Lupo.')}>
-              <span className="point" />
-              {t(etat.enCours)}
-              {etat.avance !== undefined && ` · ${Math.round(etat.avance * 100)} %`}
-            </span>
-          ) : etat && !etat.actif ? (
+          {etat?.enCours ? null : etat && !etat.actif ? (
             <span className="pastille-etat attente">
               <span className="point" />
               {t('En pause')}
@@ -617,6 +615,8 @@ export function Radar({ onPlan }: { onPlan: OnPlan }) {
           </button>
         </div>
       </div>
+
+      <ChargementRadar etat={etat} />
 
       {joursHistorique < 3 && (
         <div
@@ -972,13 +972,15 @@ export function Radar({ onPlan }: { onPlan: OnPlan }) {
               </tbody>
             </table>
           )}
-          {vue !== 'recap' && vue !== 'coeur' && (vue === 'themes' ? themesFiltres.length : vue === 'createurs' ? createursFiltres.length : resultat.length) > limite && (
-            <button className="bouton radar-plus" onClick={() => setLimite((n) => n + 200)}>
-              {t('Afficher 200 de plus ({n} au total)', {
-                n: nombre(vue === 'themes' ? themesFiltres.length : vue === 'createurs' ? createursFiltres.length : resultat.length),
-              })}
-            </button>
-          )}
+          {vue !== 'recap' &&
+            vue !== 'coeur' &&
+            (vue === 'themes' ? themesFiltres.length : vue === 'createurs' ? createursFiltres.length : resultat.length) > limite && (
+              <button className="bouton radar-plus" onClick={() => setLimite((n) => n + 200)}>
+                {t('Afficher 200 de plus ({n} au total)', {
+                  n: nombre(vue === 'themes' ? themesFiltres.length : vue === 'createurs' ? createursFiltres.length : resultat.length),
+                })}
+              </button>
+            )}
         </div>
         {jeuChoisi ? (
           <FicheJeu
@@ -1115,10 +1117,12 @@ function demandeVague(j: LigneRadar): string {
       : '',
     j.semblables !== null ? t('{n} jeux semblables', { n: j.semblables }) : '',
   ].filter(Boolean);
-  return t(
-    'Charge lupo:analyser-idee. Le radar de Lupo a repéré « {nom} » (id {id} : {chiffres}). Analyse cette tendance avec marche_roblox (phase, concurrents, part du n°1), comprends pourquoi les joueurs l’aiment avec videos_youtube (vidéos du jeu : commentaires, et regarder la plus parlante), fais la fiche idée, puis propose-moi un plan pour sortir vite une version qui a une vraie différence.',
-    { nom: j.nom, id: j.id, chiffres: chiffres.join(', ') },
-  ) + ` ${t(PHRASE_DA_VAGUE)}`;
+  return (
+    t(
+      'Charge lupo:analyser-idee. Le radar de Lupo a repéré « {nom} » (id {id} : {chiffres}). Analyse cette tendance avec marche_roblox (phase, concurrents, part du n°1), comprends pourquoi les joueurs l’aiment avec videos_youtube (vidéos du jeu : commentaires, et regarder la plus parlante), fais la fiche idée, puis propose-moi un plan pour sortir vite une version qui a une vraie différence.',
+      { nom: j.nom, id: j.id, chiffres: chiffres.join(', ') },
+    ) + ` ${t(PHRASE_DA_VAGUE)}`
+  );
 }
 
 /** Demande envoyée à l'agent pour un thème : ses chiffres et ses jeux phares. */
@@ -1146,19 +1150,25 @@ function demandeTheme(cle: string, th: ThemeTendance | undefined, jeux: LigneRad
     .slice(0, 5)
     .map((l) => t('{nom} (id {id}, {n} joueurs, {age})', { nom: l.nom, id: l.id, n: nombre(l.joueurs), age: age(l.cree) }))
     .join(' ; ');
-  return t(
-    'Charge lupo:analyser-idee. Le radar de Lupo a repéré le thème « {mot} » ({chiffres}). Jeux phares : {jeux}. Analyse ce thème avec marche_roblox (chercher avec ces mots, phase, concurrents, part du n°1), comprends pourquoi les joueurs aiment ces jeux avec videos_youtube (vidéos du thème : commentaires, et regarder la plus parlante), fais la fiche idée, puis propose-moi un plan pour sortir vite un jeu de ce thème qui a une vraie différence.',
-    { mot: cle, chiffres: chiffres.join(', '), jeux: phares || '—' },
-  ) + ` ${t(PHRASE_DA_VAGUE)}`;
+  return (
+    t(
+      'Charge lupo:analyser-idee. Le radar de Lupo a repéré le thème « {mot} » ({chiffres}). Jeux phares : {jeux}. Analyse ce thème avec marche_roblox (chercher avec ces mots, phase, concurrents, part du n°1), comprends pourquoi les joueurs aiment ces jeux avec videos_youtube (vidéos du thème : commentaires, et regarder la plus parlante), fais la fiche idée, puis propose-moi un plan pour sortir vite un jeu de ce thème qui a une vraie différence.',
+      { mot: cle, chiffres: chiffres.join(', '), jeux: phares || '—' },
+    ) + ` ${t(PHRASE_DA_VAGUE)}`
+  );
 }
 
-/** « Faire un plan pour surfer la vague » : choisir le projet (ou en créer un), un agent reçoit la demande. */
+/** « Faire un plan pour surfer la vague » : choisir le projet (ou en créer un), puis Claude ou ChatGPT et la conversation. */
 function PlanVague({ demande, aide, onPlan }: { demande: () => string; aide: string; onPlan: OnPlan }) {
   const [ouvert, setOuvert] = useState(false);
   const [projets, setProjets] = useState<Projet[]>([]);
+  /** Projet choisi (null = à créer) : la liste montre alors à qui envoyer. */
+  const [choisi, setChoisi] = useState<{ chemin: string | null; nom: string } | null>(null);
+  const chatgpt = useChatgptPret();
   const ancre = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!ouvert) return;
+    setChoisi(null);
     void api.listeProjets().then((l) => setProjets(l.filter((p) => p.existe !== false).slice(0, 8)));
     const hors = (e: MouseEvent) => !ancre.current?.contains(e.target as Node) && setOuvert(false);
     const echap = (e: KeyboardEvent) => e.key === 'Escape' && setOuvert(false);
@@ -1169,9 +1179,9 @@ function PlanVague({ demande, aide, onPlan }: { demande: () => string; aide: str
       window.removeEventListener('keydown', echap);
     };
   }, [ouvert]);
-  const choisir = (projet: string | null) => {
+  const envoyer = (projet: string | null, dest: Destination) => {
     setOuvert(false);
-    onPlan(projet, demande());
+    onPlan(projet, demande(), dest);
   };
   return (
     <div className="menu-ouvrir-ancre" ref={ancre}>
@@ -1181,18 +1191,34 @@ function PlanVague({ demande, aide, onPlan }: { demande: () => string; aide: str
       </button>
       {ouvert && (
         <div className="menu-agents menu-ouvrir menu-vague">
-          <div className="menu-agents-titre">{t('Dans quel projet ?')}</div>
-          <button className="menu-agents-ligne" onClick={() => choisir(null)}>
-            <IPlus width={14} height={14} />
-            <span>{t('Nouveau projet…')}</span>
-          </button>
-          {projets.length > 0 && <div className="menu-ouvrir-trait" />}
-          {projets.map((p) => (
-            <button key={p.chemin} className="menu-agents-ligne" title={p.chemin} onClick={() => choisir(p.chemin)}>
-              <span className="avatar-mini">{p.nom.slice(0, 1).toUpperCase()}</span>
-              <span className="nom-onglet">{p.nom}</span>
-            </button>
-          ))}
+          {choisi ? (
+            <>
+              <button className="menu-agents-ligne secondaire" title={t('Changer de projet')} onClick={() => setChoisi(null)}>
+                <IChevron width={12} height={12} className="vague-retour" />
+                <span className="nom-onglet">{choisi.nom}</span>
+              </button>
+              {choisi.chemin ? (
+                <Destinations projet={choisi.chemin} chatgpt={chatgpt} onChoisir={(dest) => envoyer(choisi.chemin, dest)} />
+              ) : (
+                <DestinationsNouveauProjet onChoisir={(dest) => envoyer(null, dest)} />
+              )}
+            </>
+          ) : (
+            <>
+              <div className="menu-agents-titre">{t('Dans quel projet ?')}</div>
+              <button className="menu-agents-ligne" onClick={() => (chatgpt ? setChoisi({ chemin: null, nom: t('Nouveau projet…') }) : envoyer(null, 'auto'))}>
+                <IPlus width={14} height={14} />
+                <span>{t('Nouveau projet…')}</span>
+              </button>
+              {projets.length > 0 && <div className="menu-ouvrir-trait" />}
+              {projets.map((p) => (
+                <button key={p.chemin} className="menu-agents-ligne" title={p.chemin} onClick={() => setChoisi(p)}>
+                  <span className="avatar-mini">{p.nom.slice(0, 1).toUpperCase()}</span>
+                  <span className="nom-onglet">{p.nom}</span>
+                </button>
+              ))}
+            </>
+          )}
         </div>
       )}
     </div>
@@ -1272,8 +1298,7 @@ const FACILITES: Record<CoupDeCoeur['facilite'], [string, string]> = {
 };
 
 /** Demande « Surfer la vague » d'un coup de cœur : celle d'un jeu, plus la raison du choix. */
-const demandeCoeur = (c: CoupDeCoeur) =>
-  `${demandeVague(c.ligne)} ${t('Le radar l’a mis dans ses coups de cœur : {raison}', { raison: c.raison })}`;
+const demandeCoeur = (c: CoupDeCoeur) => `${demandeVague(c.ligne)} ${t('Le radar l’a mis dans ses coups de cœur : {raison}', { raison: c.raison })}`;
 
 /**
  * Vue « Coup de cœur » : top 50 choisi une fois par jour (note automatique puis Haiku, voir main/coupsDeCoeur.ts).
@@ -1301,7 +1326,10 @@ function VueCoeur({
     setErreur(null);
     api
       .coupsDeCoeurRadar(mode, langueActuelle())
-      .then((r) => r && setTop(r), (e) => setErreur(messageErreur(e)))
+      .then(
+        (r) => r && setTop(r),
+        (e) => setErreur(messageErreur(e)),
+      )
       .finally(() => setCalcul(false));
   }, []);
   useEffect(() => {
@@ -1388,7 +1416,9 @@ function VueCoeur({
             <div onClick={(e) => e.stopPropagation()}>
               <PlanVague
                 demande={() => demandeCoeur(c)}
-                aide={t('Un agent analyse cette tendance (concurrents, phase, alternatives, noms) et te propose un plan pour sortir vite une version différente.')}
+                aide={t(
+                  'Un agent analyse cette tendance (concurrents, phase, alternatives, noms) et te propose un plan pour sortir vite une version différente.',
+                )}
                 onPlan={onPlan}
               />
             </div>

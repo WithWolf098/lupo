@@ -20,5 +20,8 @@ Les skills de ce dossier ont été écrits pour Lupo (TypeScript / roblox-ts). P
 - **nidhinjs/prompt-master** (améliorateur de prompts de Lupo, `src/main/prompts.ts` : ordre sujet → décor → style → couleurs et lumière → cadrage → « à éviter », retouche décrite par le seul changement, critères de réussite) — Licence MIT.
   Copyright (c) 2026 Nidhin Joseph Nelson. Méthode seulement, gabarits réécrits pour Lupo.
   https://github.com/nidhinjs/prompt-master
+- **Intelfy-Co/virality-skills** (skill `roblox-thumbnails`, étude de décembre 2026 sur 7 882 jeux : chiffres cités dans `miniatures-et-pubs`) — Licence MIT.
+  Copyright (c) 2026 Intelfy.
+  https://github.com/Intelfy-Co/virality-skills
 
 Les textes n'ont pas été recopiés : les règles ont été réécrites en français et adaptées à roblox-ts.

@@ -1,7 +1,7 @@
 // Pubs sponsorisées et miniatures d'un jeu publié : API Analytics (chiffres) + API Ads (images, statut, campagnes).
 // Cache dans `<projet>/.logiciel/pubs.json`. Sans Electron : testable avec Node (la clé est passée en paramètre).
 import * as path from 'node:path';
-import type { CampagneStat, MiniatureStat, PubStat, PubsJeu } from '../shared/pubs';
+import { IMPRESSIONS_MIN, tauxClic, type CampagneStat, type MiniatureStat, type PubStat, type PubsJeu } from '../shared/pubs';
 import { ecrireJson, lireJson } from './fichiersJson';
 import { requeteMetrique } from './statsJeu';
 
@@ -169,4 +169,33 @@ export async function releverPubs(cle: string, universeId: string): Promise<Pubs
     gagnante,
     sansDetailsPubs: !campagnes,
   };
+}
+
+const MAX_LIGNES = 25;
+const pct = (x: number) => `${(x * 100).toFixed(2).replace('.', ',')} %`;
+const dollars = (x: number) => `${x.toFixed(2).replace('.', ',')} $`;
+
+/** Relevé en texte court pour un agent : miniatures de l'accueil, pubs, campagnes. */
+export function textePubs(p: PubsJeu): string {
+  const l = [`Relevé du ${p.date.slice(0, 16).replace('T', ' ')} (UTC).`];
+  l.push(`\nMiniatures, ${p.joursMiniatures} derniers jours, page d'accueil de Roblox seulement (taux qualifié = parties qualifiées / vues, donné par Roblox) :`);
+  if (!p.miniatures.length) l.push('aucune vue relevée (miniature par défaut, jeu peu montré, ou chiffre non donné par Roblox).');
+  for (const m of p.miniatures.slice(0, MAX_LIGNES))
+    l.push(
+      `- image ${m.id} : ${m.impressions} vues, ${m.parties} parties qualifiées, taux ${m.taux === undefined ? 'inconnu' : pct(m.taux)}${m.id === p.gagnante ? ', mise en avant par Roblox' : ''}${m.impressions < IMPRESSIONS_MIN ? ' (peu de vues : ne prouve rien)' : ''}`,
+    );
+  l.push(`\nPubs sponsorisées, ${p.joursPubs} derniers jours :`);
+  if (!p.pubs.length) l.push('aucune.');
+  for (const x of p.pubs.slice(0, MAX_LIGNES)) {
+    const taux = tauxClic(x);
+    l.push(
+      `- ${x.imageId ? `image ${x.imageId}` : `pub ${x.id} (image inconnue)`}${x.campagne ? `, campagne « ${x.campagne} »` : ''}${x.statut ? `, ${x.statut}` : ''} : ${x.impressions} vues, ${x.clics} clics, taux de clic ${taux === null ? 'inconnu' : pct(taux)}${x.depense === undefined ? '' : `, ${dollars(x.depense)}`}${x.impressions < IMPRESSIONS_MIN ? ' (peu de vues : ne prouve rien)' : ''}`,
+    );
+  }
+  const reste = Math.max(0, p.miniatures.length - MAX_LIGNES) + Math.max(0, p.pubs.length - MAX_LIGNES);
+  if (reste) l.push(`… ${reste} lignes de plus, les moins vues.`);
+  if (p.campagnes.length) l.push(`\nCampagnes : ${p.campagnes.slice(0, MAX_LIGNES).map((c) => `« ${c.nom ?? c.id} » ${dollars(c.depense)}${c.statut ? ` (${c.statut})` : ''}`).join(' ; ')}.`);
+  if (p.sansDetailsPubs) l.push("Images et noms des pubs indisponibles : la clé Roblox n'a pas la permission ad.campaign:read.");
+  l.push("\nPas dans ce relevé : l'icône (Roblox ne donne aucun chiffre), les parties, la durée et les gains par campagne (à lire dans Ads Manager).");
+  return l.join('\n');
 }

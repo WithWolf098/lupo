@@ -11,7 +11,8 @@ import { IAccueil, IAlerte, IAmpoule, IBulle, IDossier, IListe, ILivre, ILoupe, 
 import { Radar } from './Radar';
 import { Inspirations } from './Inspirations';
 import { ecouterAlertesRadar } from './radarAlertes';
-import { demanderAgent, ouvrirStats } from './demandesAgent';
+import { ChargementRadarLancement } from './ChargementRadar';
+import { demanderAgent, ouvrirStats, type Destination } from './demandesAgent';
 import { texteAlerteErreurs, texteAlerteStats } from './statsAlertes';
 import { notifierBureau } from './notifier';
 import { BarrePerso, personnaliserBarre, type ElementBarre } from './BarrePerso';
@@ -139,7 +140,7 @@ function AgentsAuTravail({
           {liste.map((a) => (
             <li key={`${a.projet}|${a.numero}`}>
               <span className={`point-travail ${a.attente ? 'attente' : ''}`} />
-              Claude #{a.numero}
+              {a.nom}
               <span className="chemin-relatif">
                 {[plusieursProjets ? nomDe(a.projet) : '', a.attente ? t('attend ta réponse') : t('répond')].filter(Boolean).join(' · ')}
               </span>
@@ -362,7 +363,7 @@ export function App() {
   const [pageGlobale, setPageGlobale] = useState<'accueil' | 'radar' | 'inspirations'>('accueil');
   const radar = pageGlobale === 'radar';
   const setRadar = (v: boolean) => setPageGlobale(v ? 'radar' : 'accueil');
-  const planRadar = useRef<string | null>(null); // demande « surfer la vague » qui attend la création d'un projet
+  const planRadar = useRef<{ texte: string; dest: Destination } | null>(null); // demande « surfer la vague » qui attend la création d'un projet
   const [journal, setJournal] = useState(false);
   const prefs = usePrefs(); // la langue et le thème redessinent toute l'interface
   const [erreur, setErreur] = useState<string | null>(null);
@@ -894,11 +895,11 @@ export function App() {
               <Inspirations />
             ) : radar ? (
               <Radar
-                onPlan={(projet, texte) => {
+                onPlan={(projet, texte, dest) => {
                   if (projet) {
-                    void ouvrir(projet).then(() => demanderAgent(projet, texte));
+                    void ouvrir(projet).then(() => demanderAgent(projet, texte, dest));
                   } else {
-                    planRadar.current = texte;
+                    planRadar.current = { texte, dest };
                     setCreation(true);
                   }
                 }}
@@ -906,6 +907,7 @@ export function App() {
             ) : (
               <Accueil onOuvrir={ouvrir} />
             ))}
+          {!projetAffiche && !radar && <ChargementRadarLancement />}
         </>
       )}
 
@@ -919,7 +921,7 @@ export function App() {
             setCreation(false);
             void ouvrir(p.chemin);
             // Projet créé depuis le Radar (« surfer la vague ») : sa demande part à l'agent.
-            if (planRadar.current) demanderAgent(p.chemin, planRadar.current);
+            if (planRadar.current) demanderAgent(p.chemin, planRadar.current.texte, planRadar.current.dest);
             planRadar.current = null;
           }}
         />

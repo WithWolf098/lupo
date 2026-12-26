@@ -306,7 +306,7 @@ export function TableauJeu({ projet, rafraichir, onAller }: { projet: Projet; ra
             }
           }}
         />
-        <BoutonConfier submit projet={chemin} disabled={!demande.trim()} title={t('Un agent libre s’en charge (ou un nouveau)')} onConfier={envoyer}>
+        <BoutonConfier chatgpt submit projet={chemin} disabled={!demande.trim()} title={t('Un agent libre s’en charge (ou un nouveau)')} onConfier={envoyer}>
           {t('Confier à un agent')} <IFleche width={13} height={13} />
         </BoutonConfier>
       </form>
@@ -436,7 +436,7 @@ export function TableauJeu({ projet, rafraichir, onAller }: { projet: Projet; ra
             {agents.slice(0, 4).map((a) => {
               const e = etatDe(a);
               return (
-                <li key={a.id} className="cliquable" onClick={() => (magasinDe(chemin).activer(a.id), onAller({ section: 'agents' }))}>
+                <li key={a.id} className={`cliquable ${a.fournisseur ? 'ia-chatgpt' : ''}`} onClick={() => (magasinDe(chemin).activer(a.id), onAller({ section: 'agents' }))}>
                   <span className={`point ${e === 'travail' ? 'ok pulse' : e === 'attente' ? 'attente' : e === 'erreur' ? 'erreur' : ''}`} />
                   <span className="nom">{nomAgent(a)}</span>
                   <span className="attenue tronque">{a.titre || t('libre')}</span>

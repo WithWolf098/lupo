@@ -1,11 +1,12 @@
 // Bouton qui confie un texte tout prêt à un agent : le clic envoie comme avant (agent libre),
 // la flèche à côté laisse choisir la conversation (un agent déjà ouvert) ou une nouvelle conversation.
+// Avec `chatgpt` (et ChatGPT connecté), le clic ouvre la liste : Claude ou ChatGPT.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { etatDe, nomAgent, useAgents } from './agents';
+import { useChatgptPret } from './Chatgpt';
 import type { Destination } from './demandesAgent';
-import { ICoche, IPlus } from './icones';
+import { Destinations } from './Destinations';
 import { t } from './i18n';
 
 export function BoutonConfier({
@@ -18,6 +19,8 @@ export function BoutonConfier({
   submit,
   seulMenu,
   titreMenu,
+  chatgpt,
+  defaut = 'auto',
 }: {
   projet: string;
   onConfier: (dest: Destination) => void;
@@ -31,14 +34,17 @@ export function BoutonConfier({
   seulMenu?: boolean;
   /** Titre de la liste (par défaut « Envoyer à »). */
   titreMenu?: string;
+  /** Proposer aussi ChatGPT : la demande a un sens pour un conseiller qui ne modifie rien. */
+  chatgpt?: boolean;
+  /** Destination du clic direct (sans passer par la liste). */
+  defaut?: Destination;
 }) {
   const [ouvert, setOuvert] = useState(false);
   const [place, setPlace] = useState<{ left: number; top?: number; bottom?: number; maxHeight: number } | null>(null);
   const racine = useRef<HTMLSpanElement>(null);
   const fleche = useRef<HTMLButtonElement>(null);
   const liste = useRef<HTMLDivElement>(null);
-  const { agents, actif } = useAgents(projet);
-  const claudes = agents.filter((a) => !a.fiche);
+  const deux = useChatgptPret() && !!chatgpt;
 
   const fermer = () => {
     setOuvert(false);
@@ -56,7 +62,7 @@ export function BoutonConfier({
     setPlace({
       left: Math.max(8, Math.min(r.right - largeur, window.innerWidth - largeur - 8)),
       ...(enHaut ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }),
-      maxHeight: Math.min(360, enHaut ? haut : bas),
+      maxHeight: Math.min(420, enHaut ? haut : bas),
     });
   }, [ouvert]);
 
@@ -67,7 +73,8 @@ export function BoutonConfier({
       if (!racine.current?.contains(c) && !liste.current?.contains(c)) fermer();
     };
     const defile = (e: Event) => {
-      if (!liste.current?.contains(e.target as Node)) fermer();
+      // Seulement si le bouton bouge avec : un chat qui défile à côté (agent au travail) ne ferme pas la liste.
+      if ((e.target as Node).contains(racine.current)) fermer();
     };
     const echap = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
@@ -101,7 +108,7 @@ export function BoutonConfier({
           className={`${className} confier-principal`}
           title={title}
           disabled={disabled}
-          onClick={submit ? undefined : () => onConfier('auto')}
+          onClick={submit ? undefined : deux ? () => (ouvert ? fermer() : setOuvert(true)) : () => onConfier(defaut)}
         >
           {children}
         </button>
@@ -127,28 +134,8 @@ export function BoutonConfier({
       {ouvert &&
         place &&
         createPortal(
-          <div ref={liste} className="menu-agents confier-liste" role="menu" style={{ left: place.left, top: place.top, bottom: place.bottom, maxHeight: place.maxHeight }}>
-            <div className="menu-agents-titre">{titreMenu ?? t('Envoyer à')}</div>
-            <button className="menu-agents-ligne" role="menuitem" onClick={() => choisir('auto')} title={t('Un agent libre s’en charge (ou un nouveau)')}>
-              <span className="confier-nom">{t('Automatique')}</span>
-              <em className="pret">{t('agent libre')}</em>
-            </button>
-            {claudes.map((a) => {
-              const e = etatDe(a);
-              return (
-                <button key={a.id} className="menu-agents-ligne" role="menuitem" onClick={() => choisir({ agent: a.id })} title={a.titre || undefined}>
-                  <span className={`point ${e === 'travail' ? 'ok pulse' : e === 'attente' ? 'attente' : e === 'erreur' ? 'erreur' : ''}`} />
-                  <span className="confier-nom">{nomAgent(a)}</span>
-                  <span className="attenue tronque confier-titre">{a.titre || (a.elements.length ? '' : t('libre'))}</span>
-                  {a.id === actif && <ICoche className="confier-coche" width={12} height={12} strokeWidth={2.4} />}
-                </button>
-              );
-            })}
-            <div className="menu-agents-titre" />
-            <button className="menu-agents-ligne" role="menuitem" onClick={() => choisir('nouvelle')}>
-              <IPlus width={14} height={14} />
-              <span className="confier-nom">{t('Nouvelle conversation')}</span>
-            </button>
+          <div ref={liste} className="menu-agents confier-liste" role="menu" style={{ left: place.left, right: 'auto', top: place.top ?? 'auto', bottom: place.bottom, maxHeight: place.maxHeight }}>
+            <Destinations projet={projet} chatgpt={deux} titre={titreMenu} onChoisir={choisir} />
           </div>,
           document.body,
         )}

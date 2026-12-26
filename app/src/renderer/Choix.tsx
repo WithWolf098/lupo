@@ -84,7 +84,8 @@ export default function Choix({ value, onChange, children, className, title, dis
       if (!bouton.current?.contains(c) && !liste.current?.contains(c)) fermer();
     };
     const defile = (e: Event) => {
-      if (!liste.current?.contains(e.target as Node)) fermer();
+      // Seulement si le bouton bouge avec (pas un chat qui défile à côté).
+      if ((e.target as Node).contains(bouton.current)) fermer();
     };
     document.addEventListener('mousedown', dehors, true);
     window.addEventListener('scroll', defile, true);

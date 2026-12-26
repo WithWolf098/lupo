@@ -18,6 +18,7 @@ import { lirePlaces } from './placesProjet';
 import { fichierSons } from './sons';
 import type { ArgsRetouche } from './images';
 import { noterDepense } from './depenseClaude';
+import { noterLimites } from './usageClaude';
 import { marcheRoblox } from './marcheRoblox';
 import { videosYoutube } from './youtube';
 import { radarOuvert } from './ipcRadar';
@@ -160,11 +161,11 @@ Quand tu proposes plusieurs versions visuelles (icônes, images, rendus de modè
 Modèles 3D : si la variable d'environnement BLENDER_EXE existe, Blender est installé sur ce PC. Lance-le sans fenêtre (option -b, avec --python script.py ou --python-expr) pour créer, modifier ou exporter des modèles, et enregistre les .blend dans le projet (dossier Modeles/). Charge le skill lupo:modelisation-blender AVANT d'écrire un script qui crée ou modifie un modèle (brief, budgets, contrôle verifier_modele.py et planche de rendus à regarder avant de montrer). Puis montre le résultat avec l'outil ${OUTIL_MONTRER} : l'aperçu 3D s'ouvre dans le logiciel et se met à jour tout seul à chaque enregistrement du fichier, et le modèle entre aussi dans l'onglet Assets (brouillon). Quand tu exportes un FBX avec des textures, EMBARQUE-les (path_mode='COPY', embed_textures=True), sinon elles manquent dans l'onglet Assets et sur Roblox. Si le MCP Blender est connecté (Blender ouvert avec sa fenêtre), tu peux aussi l'utiliser.
 Animations de personnage (.anim.json, skill animations-personnage) : ${OUTIL_MONTRER} les montre à l'utilisateur mais ne te renvoie aucune image ; pour les voir toi-même, utilise ${OUTIL_VOIR_ANIM} (planche d'images + mesures), et vérifie avant de dire que c'est fini.
 Interfaces (choix de l'utilisateur) : toute interface (menu, boutique, HUD, fenêtre, liste qui défile, icônes) se DESSINE dans l'éditeur d'images avec ${OUTIL_RETOUCHE}, puis devient un écran Roblox avec mcp__logiciel__image_vers_ecran (skill lupo:images-interface, à charger d'abord). N'écris jamais l'apparence en code (pas de .model.json écrit à la main ou par un script, pas de cadres créés en TypeScript, pas de React sauf demande) : le code ne fait que brancher l'écran dessiné.
-Inspirations (OBLIGATOIRE) : AVANT de créer une interface ou un modèle 3D (et après la direction artistique, voir plus bas), appelle ${OUTIL_EXEMPLES} (type « interface » ou « modele3d », « objet » = ce que tu vas créer). L'utilisateur choisit un de ses exemples (copier, modifier, réutiliser la base) ou « aucun » ; suis exactement son choix, et regarde l'image de l'exemple (Read) avant de commencer. Les outils de création (nouvelle toile de ${OUTIL_RETOUCHE}, image_vers_ecran, generer_modele, Blender, demander_validation d'un nouvel asset) refusent tant que ce n'est pas fait.
+Inspirations (OBLIGATOIRE) : AVANT de créer une interface ou un modèle 3D (et après la direction artistique, voir plus bas), appelle ${OUTIL_EXEMPLES} (type « interface » ou « modele3d », « objet » = ce que tu vas créer). L'utilisateur choisit un de ses exemples (copier, modifier, réutiliser la base), une maquette dessinée par une IA d'images, ou « aucun » ; suis exactement son choix, et regarde l'image de l'exemple (Read) avant de commencer. Les outils de création (nouvelle toile de ${OUTIL_RETOUCHE}, image_vers_ecran, generer_modele, Blender, demander_validation d'un nouvel asset) refusent tant que ce n'est pas fait.
 Séries de visuels (plusieurs icônes, pioches, cartes, objets du même genre) : fais-en d'abord UNE SEULE, montre-la et fais-la valider (demander_validation pour une image, sinon montre-la et attends l'avis). Seulement après « Accepter », fais les autres dans exactement le même style (même document repris, mêmes réglages), et ne redemande pas une validation par élément : une seule pour la série finie. Si l'utilisateur dit « Refaire » sur le modèle, corrige ce modèle avant de passer aux autres.
 Aperçus avant Studio (skill lupo:apercus) : écrans d'interface en .model.json (vus avec ${OUTIL_VOIR_ECRAN} sur téléphone / tablette / ordinateur ; tout ce qui bouge dedans se pose avec ${OUTIL_ANIMER_UI} et se regarde avec ${OUTIL_VOIR_ANIM_UI}, jamais en tween écrit à la main), effets visuels en .model.json (${OUTIL_VOIR_EFFET}), cinématiques en .cine.json (${OUTIL_VOIR_CINE}), mécaniques jouables au clavier en .meca.json. Regarde-les toi-même avant de les montrer avec ${OUTIL_MONTRER}.
 Langage : les jeux se codent UNIQUEMENT en TypeScript avec roblox-ts (fichiers .ts dans src/ : server/ → ServerScriptService, client/ → StarterPlayerScripts, shared/ → ReplicatedStorage ; suffixes .server.ts / .client.ts pour les scripts). N'écris jamais de Luau à la main et ne modifie jamais out/ ni include/ (générés par rbxtsc). Vérifie que ça compile avec « npx rbxtsc » (« npm install » d'abord si node_modules manque). Exception : si le projet n'a pas de tsconfig.json, c'est un ancien projet en Luau → continue en Luau (--!strict), sans le convertir.
-Skills : les skills « lupo:… » sont les règles maison de Lupo (roblox-ts, jeu en anglais, sécurité serveur, interfaces, vérification, plan, monétisation, équilibrage, effets visuels, ressenti de jeu, animation procédurale, modélisation Blender, cinématiques, statistiques, diagnostic…). Charge celui qui correspond AVANT d'écrire le code concerné. Pour un nouveau système (boutique, inventaire, quêtes…), charge aussi lupo:planifier et présente le plan AVANT d'écrire le moindre fichier.
+Skills : les skills « lupo:… » sont les règles maison de Lupo (roblox-ts, jeu en anglais, sécurité serveur, interfaces, vérification, plan, monétisation, équilibrage, effets visuels, ressenti de jeu, animation procédurale, modélisation Blender, cinématiques, statistiques, diagnostic, miniatures et pubs, mises à jour et événements…). Charge celui qui correspond AVANT d'écrire le code concerné. Pour un nouveau système (boutique, inventaire, quêtes…), charge aussi lupo:planifier et présente le plan AVANT d'écrire le moindre fichier.
 Marché Roblox : pour juger une idée de jeu ou un nom face aux jeux existants (concurrents, copies, tendances, niche repérée par le radar de Lupo), charge lupo:analyser-idee et utilise ${OUTIL_MARCHE} (vraies données de Roblox) au lieu de deviner ; pour savoir POURQUOI un jeu ou un thème plaît (boucle, hook, critiques des joueurs), ${OUTIL_YOUTUBE} (vidéos YouTube : vues, commentaires, résumé d'une vidéo regardée par Gemini).
 Carte du jeu : le logiciel dessine la carte du jeu à partir d'étiquettes dans le code. Quand tu crées ou modifies un système, mets en première ligne du fichier .ts une ligne « //@system Catégorie/Nom — courte description en français » (dans un script Luau : « --@system … » après --!strict). Catégories conseillées : Économie, Progression, Monde, Gameplay, Objets, Récompenses, Social, Boutique, Interface, Sons, Données. Un même système réparti sur plusieurs scripts (serveur, client) garde exactement le même « Catégorie/Nom ».
 Roblox Studio : pour VOIR le jeu, utilise ${OUTIL_CAPTURE} (une image de la vue 3D, ou plusieurs angles d'un objet avec « cible » + « vues ») et ${OUTIL_RAFALE} (une suite d'images dans le temps, pour juger une animation, un effet, un mouvement). Après avoir construit ou modifié quelque chose de visible (map, modèle, effet, interface), regarde le résultat au lieu de supposer. La caméra de l'utilisateur est remise où elle était après la capture.
@@ -194,7 +195,7 @@ export function texteExemple(type: TypeInspiration, objet: string, r: ReponseExe
   const base = ex.document
     ? `Pars de ce document : ${OUTIL_RETOUCHE} avec document="${ex.document.id}" et copier=true (calques gardés, il devient un NOUVEAU document ; l'original n'est pas touché), puis change seulement ce qu'il faut au lieu de tout redessiner.`
     : ex.fichiers.length
-    ? `Pars des vrais fichiers : copie-les dans ce projet (${interface_ ? 'l’écran .model.json au même genre d’endroit, ids d’images Roblox gardés' : 'le modèle dans Modeles/'}) au lieu de tout refaire.`
+    ? `Pars des vrais fichiers : copie-les dans ce projet (${!interface_ ? 'le modèle dans Modeles/' : ex.fichiers.some((f) => f.endsWith('.model.json')) ? 'l’écran .model.json au même genre d’endroit, ids d’images Roblox gardés' : `l’image dans Images/, puis ${OUTIL_RETOUCHE} avec « entree »`}) au lieu de tout refaire.`
     : `Refais-le avec tes outils habituels (${outils}) : l'image de l'exemple sert de modèle, elle ne va jamais dans le jeu.`;
   const details = r.details?.trim();
   if (r.mode === 'copier') l.push(`Mode : COPIER. ${base} Reste le plus fidèle possible (disposition, proportions, couleurs, formes, style) ; adapte seulement les textes et noms au jeu.`);
@@ -298,6 +299,9 @@ export interface OptionsSession {
     style: () => Style3D | null;
     styles: () => OptionStyle3D[];
     choisirStyle: (choix: ChoixStyle3D | undefined, avecExemple: boolean) => string;
+    /** Maquettes : IA d'images active (null = aucune), et consignes pour l'agent une fois la maquette choisie. */
+    serviceMaquette: () => string | null;
+    texteMaquette: (type: TypeInspiration, objet: string, id: string) => string;
     /** Direction artistique (forme = style 3D, + thème, palette, ambiance, écarts) ; modifier = seulement les champs donnés. */
     da: () => DaJeu;
     modifierDa: (c: { forme?: string; theme?: string; palette?: string[]; ambiance?: string; ecarts?: string }) => DaJeu;
@@ -425,11 +429,11 @@ export class SessionClaude {
 
     const exemples = tool(
       'chercher_exemples',
-      "OBLIGATOIRE avant de créer une interface (menu, boutique, HUD, fenêtre, icônes d'interface : type « interface ») ou un modèle 3D (Blender, Meshy : type « modele3d »). Regarde les Inspirations de l'utilisateur (ses captures d'autres jeux et ce qu'il a déjà fait dans ses jeux : écrans, images des Assets, documents de l'onglet Images ; rangés par genre) et lui montre une carte : exemples du genre de ce jeu d'abord, autres genres à côté. Il choisit un exemple et s'il faut le copier, le modifier ou en réutiliser la base pour autre chose (boutique → menu de pets…), ou « aucun, crée de zéro ». ATTEND sa réponse. Sans exemple de ce type, la réponse est immédiate (crée de zéro). Pour seulement retoucher un fichier qui existe déjà dans le projet, passe « fichier_existant » (pas de carte). Les outils de création refusent tant que ce n'est pas fait dans la conversation.",
+      "OBLIGATOIRE avant de créer une interface (menu, boutique, HUD, fenêtre, icônes d'interface : type « interface ») ou un modèle 3D (Blender, Meshy : type « modele3d »). Regarde les Inspirations de l'utilisateur (ses captures d'autres jeux et ce qu'il a déjà fait dans ses jeux : écrans, images des Assets, documents de l'onglet Images ; rangés par genre) et lui montre une carte : exemples du genre de ce jeu d'abord, autres genres à côté. Il choisit un exemple et s'il faut le copier, le modifier ou en réutiliser la base pour autre chose (boutique → menu de pets…), ou « aucun, crée de zéro ». Il peut aussi faire dessiner une MAQUETTE par une IA d'images (ChatGPT…) : tu reçois alors l'image à reproduire et la marche à suivre. ATTEND sa réponse (une maquette prend quelques minutes). Pour seulement retoucher un fichier qui existe déjà dans le projet, passe « fichier_existant » (pas de carte). Les outils de création refusent tant que ce n'est pas fait dans la conversation.",
       {
         type: z.enum(['interface', 'modele3d']),
         objet: z.string().describe('Ce que tu vas créer, en quelques mots (ex. « menu des pets », « dragon de glace »)'),
-        texte: z.string().optional().describe('Mots-clés pour filtrer les exemples (nom, étiquettes, note), ex. « boutique »'),
+        texte: z.string().optional().describe('Mots-clés : les exemples qui les contiennent (nom, étiquettes, note) passent en premier, ex. « boutique »'),
         fichier_existant: z.string().optional().describe('Fichier du projet que tu modifies seulement (pas une nouvelle création)'),
       },
       async (a) => {
@@ -443,22 +447,23 @@ export class SessionClaude {
         }
         const refusDa_ = this.refusDa();
         if (refusDa_) return texte(refusDa_, true);
-        let l =this.o.exemples.lister(a.type, a.texte);
-        if (a.texte && !l.duGenre.length && !l.autres.length) l = this.o.exemples.lister(a.type); // filtre trop strict : tout montrer
+        const l = this.o.exemples.lister(a.type, a.texte);
         // Modèle 3D : le style du jeu est demandé sur la même carte la première fois (même sans exemple).
         const style3d = a.type === 'modele3d' ? this.o.exemples.style() : null;
         const demanderStyle = a.type === 'modele3d' && !style3d;
-        if (!l.duGenre.length && !l.autres.length && !demanderStyle) {
+        const maquette = this.o.exemples.serviceMaquette();
+        // Rien à proposer (ni exemple, ni style à choisir, ni IA pour une maquette) : pas de carte.
+        if (!l.duGenre.length && !l.autres.length && !demanderStyle && !maquette) {
           this.exemplesVus.add(a.type);
           const s = a.type === 'modele3d' ? this.o.exemples.choisirStyle(undefined, false) : '';
           return texte(`Aucun exemple de ce type dans les Inspirations de l'utilisateur : crée « ${a.objet} » de zéro.${s ? `\n${s}` : ''}`);
         }
-        const duGenre = l.duGenre.slice(0, 8);
-        const autres = l.autres.slice(0, 16);
-        const r = await this.demanderExemple(a.type, a.objet, l.genre, duGenre, autres, a.type === 'modele3d' ? style3d : undefined);
+        const { duGenre, autres } = l;
+        const r = await this.demanderExemple(a.type, a.objet, l.genre, duGenre, autres, maquette, a.type === 'modele3d' ? style3d : undefined);
         if (!r) return texte("L'utilisateur n'a pas répondu (annulé). Ne crée rien : attends sa prochaine demande.");
         this.exemplesVus.add(a.type);
-        const s = a.type === 'modele3d' ? this.o.exemples.choisirStyle(r.style, r.mode !== 'aucun' && !!r.exemple) : '';
+        const s = a.type === 'modele3d' ? this.o.exemples.choisirStyle(r.style, r.mode !== 'aucun' && r.mode !== 'maquette' && !!r.exemple) : '';
+        if (r.mode === 'maquette' && r.exemple) return texte(this.o.exemples.texteMaquette(a.type, a.objet, r.exemple) + (s ? `\n${s}` : ''));
         // Document de l'onglet Images d'un autre jeu : copié dans ce projet pour que retoucher_image le reprenne.
         let liste = [...duGenre, ...autres];
         if (r.mode !== 'aucun' && r.exemple) {
@@ -1652,7 +1657,7 @@ Sons du jeu : tous les effets sonores sont dans ${sons} (onglet Sons de Lupo, o�
   private garde(type: 'interface' | 'modele3d'): string | null {
     if (this.exemplesVus.has(type)) return null;
     const quoi = type === 'interface' ? 'une interface (ou une image d’interface, une icône)' : 'un modèle 3D';
-    return `REFUSÉ par Lupo : avant de créer ${quoi}, appelle d'abord ${OUTIL_EXEMPLES}(type="${type}", objet="<ce que tu vas créer>") et suis le choix de l'utilisateur. Si tu retouches seulement un fichier qui existe déjà dans le projet, passe fichier_existant="<chemin>". S'il n'y a aucun exemple, la réponse est immédiate.`;
+    return `REFUSÉ par Lupo : avant de créer ${quoi}, appelle d'abord ${OUTIL_EXEMPLES}(type="${type}", objet="<ce que tu vas créer>") et suis le choix de l'utilisateur. Si tu retouches seulement un fichier qui existe déjà dans le projet, passe fichier_existant="<chemin>". L'utilisateur peut aussi y faire dessiner une maquette.`;
   }
 
   /** Garde de la direction artistique : relue dans le fichier à chaque fois (un autre agent a pu la choisir). */
@@ -1679,14 +1684,15 @@ Sons du jeu : tous les effets sonores sont dans ${sons} (onglet Sons de Lupo, o�
     genre: GenreJeu | null,
     duGenre: ExempleAgent[],
     autres: ExempleAgent[],
+    maquette: string | null,
     style?: Style3D | null,
   ): Promise<ReponseExemple | undefined> {
     const demande = randomUUID();
-    const carte = ({ id, nom, genre, image, monJeu, note }: ExempleAgent) => ({ id, nom, genre, image, monJeu, note });
+    const carte = ({ id, source, nom, genre, image, monJeu, note }: ExempleAgent) => ({ id, source, nom, genre, image, monJeu, note });
     const styles = style === undefined ? {} : { style, styles: this.o.exemples.styles() };
     return new Promise((resoudre) => {
       this.demandes.set(demande, { type: 'exemple', resoudre });
-      this.o.emettre({ t: 'exemples', demande, type, objet, genre, duGenre: duGenre.map(carte), autres: autres.map(carte), ...styles });
+      this.o.emettre({ t: 'exemples', demande, type, objet, genre, duGenre: duGenre.map(carte), autres: autres.map(carte), maquette, ...styles });
     });
   }
 
@@ -1773,6 +1779,7 @@ Sons du jeu : tous les effets sonores sont dans ${sons} (onglet Sons de Lupo, o�
 
       case 'rate_limit_event':
         if (m.rate_limit_info.status === 'rejected') this.repriseLimite = m.rate_limit_info.resetsAt;
+        noterLimites(m.rate_limit_info);
         return;
 
       case 'assistant': {

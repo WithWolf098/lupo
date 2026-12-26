@@ -3,6 +3,7 @@
 import { nativeImage, net } from 'electron';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import type { Style3D } from '../shared/api';
 import { sansAccents } from '../shared/texte';
 import { imagesCodex } from './codex';
 import { retirerFondPng } from './images'; // images.ts importe aussi ce fichier : utilisé seulement dans des fonctions
@@ -13,6 +14,8 @@ import { VARIABLE_CHATGPT } from './services';
 export interface OptionsPrompt {
   projet?: string;
   usage?: UsageImage;
+  /** Style 3D à la place de celui du jeu. */
+  forme?: Style3D;
   brut?: boolean;
 }
 
@@ -474,7 +477,8 @@ export async function genererImage(
     {
       genre: d.reference ? 'retouche' : 'image',
       projet: d.prompt?.projet ?? d.projet,
-      usage: d.format === 'miniature' ? 'miniature' : d.prompt?.usage,
+      usage: d.format === 'miniature' && d.prompt?.usage !== 'maquette' ? 'miniature' : d.prompt?.usage,
+      forme: d.prompt?.forme,
       format: d.format,
       transparent: d.transparent,
     },
@@ -495,6 +499,7 @@ export async function genererImage(
             {
               description: d.description,
               format: d.format,
+              maquette: d.prompt?.usage === 'maquette',
               transparent: d.transparent,
               nombre: d.nombre,
               reference: d.reference && path.resolve(d.projet, d.reference),

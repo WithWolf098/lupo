@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { promisify } from 'node:util';
 import { Worker } from 'node:worker_threads';
 import * as zlib from 'node:zlib';
-import { type EtatServeur, exporterLot, fusionner, SERVEUR_RADAR } from './radarPartage';
+import { type EtatServeur, exporterLot, fusionner, respirer, SERVEUR_RADAR } from './radarPartage';
 import type {
   AlerteRadar,
   RecapJeuRadar,
@@ -33,6 +33,28 @@ const MIN = 60_000;
 const HEURE = 60 * MIN;
 const JOUR = 24 * HEURE;
 const INTERVALLE = 30 * MIN;
+/** Au lancement, données vieilles : le temps que la fenêtre s'affiche. */
+const DEPART = 1_500;
+/** Lots du serveur téléchargés d'avance pendant qu'on fusionne le précédent. */
+const AVANCE_LOTS = 4;
+/**
+ * Durée approximative de chaque étape, pour une seule barre sur tout le relevé : [avec les données du serveur, tout relevé ici].
+ * Une étape sautée fait juste avancer la barre.
+ */
+const DUREES: [string, number, number][] = [
+  ['Données partagées', 30, 1],
+  ['Recherche de nouveaux jeux', 2, 160],
+  ['Nouveaux jeux des studios', 1, 150],
+  ['Tes jeux et leurs concurrents', 1, 5],
+  ['Relevé des joueurs', 2, 140],
+  ['Lecture des votes', 0, 80],
+  ['Calcul des tendances', 5, 5],
+  ['Vérification des favoris', 1, 1],
+  ['Icônes', 2, 15],
+  ['Récap de ton absence', 1, 1],
+  ['Recherche des jeux semblables', 0, 220],
+  ['Rangement de l’historique', 2, 5],
+];
 const DECOUVERTE_TOUS = 6 * HEURE;
 const VOTES_TOUS = 6 * HEURE;
 const MAX_SUIVIS = 5000;
@@ -157,8 +179,6 @@ const MOTS_VIDES = new Set(
 // ---------- Outils ----------
 
 const attendre = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
-/** Pause après un paquet d'écriture : l'interface a au moins le double de sa durée (voir `radarPartage.ts`). */
-const respirer = (debut: number) => new Promise<void>((ok) => setTimeout(ok, Math.max(15, 2 * (Date.now() - debut))));
 
 /** Espace les appels vers un même service (Roblox bloque les rafales). */
 class Cadence {
@@ -560,18 +580,23 @@ const { workerData, parentPort } = require('node:worker_threads');
 const db = new DatabaseSync(workerData.fichier);
 db.exec('PRAGMA busy_timeout = 2000');
 const point = () => { try { db.exec('PRAGMA wal_checkpoint(PASSIVE)'); } catch {} };
-setInterval(point, workerData.ms);
 parentPort.on('message', () => { point(); parentPort.postMessage('fait'); });
 `;
-/** Au-delà, le radar attend (sans bloquer Lupo) que le thread ait recopié le journal : sinon il grossit sans fin (896 Mo mesurés). */
-const JOURNAL_MAX = 24 * 1024 * 1024;
+/**
+ * Au-delà, le radar attend que le thread ait recopié le journal : sinon il grossit sans fin (896 Mo mesurés). Assez grand pour
+ * que les pages réécrites par plusieurs lots ne partent qu'une fois sur le disque (24 Mo + un point toutes les 2 s : l'import
+ * passait son temps à attendre le disque, mesuré le 2026-12-26).
+ */
+const JOURNAL_MAX = 64 * 1024 * 1024;
 
 export class Radar {
   private db: DatabaseSync;
-  private etat: EtatRadar = { actif: true, enCours: null, jeuxSuivis: 0, jeuxConnus: 0 };
+  private etat: EtatRadar = { actif: true, enCours: null, lancement: true, jeuxSuivis: 0, jeuxConnus: 0 };
   private minuterie: NodeJS.Timeout | null = null;
   private arrete = false;
   private enMarche = false;
+  /** Colonne de `DUREES` du relevé en cours : 1 = avec le serveur, 2 = tout relevé ici. */
+  private durees: 1 | 2 = 1;
   /** Le dernier relevé suit une absence de plus de 24 h : pas d'alerte ce tour-ci. */
   private apresTrou = false;
   private c = {
@@ -595,7 +620,7 @@ export class Radar {
   /** Dernière fois que Lupo était ouvert (lu au démarrage) : récap au premier relevé si c'est loin. */
   private absentDepuis: number | null = null;
   /** Jeux de l'utilisateur (projets reliés à un jeu Roblox) : suivis de près, avec leurs alertes (concurrent devant, thème qui monte). */
-  mesJeux: () => { id: number; nom: string }[] = () => [];
+  mesJeux: () => { id: number; nom: string }[] | Promise<{ id: number; nom: string }[]> = () => [];
   /** Thread des points de contrôle du journal WAL (voir `lancerPointsDeControle`). */
   private pointsDeControle: Worker | null = null;
 
@@ -704,22 +729,35 @@ export class Radar {
   }
   private publier(changement: Partial<EtatRadar> = {}): void {
     Object.assign(this.etat, changement);
+    const i = DUREES.findIndex((d) => d[0] === this.etat.enCours);
+    if (!this.etat.enCours) this.etat.progres = undefined;
+    else if (i >= 0) {
+      const somme = (l: typeof DUREES) => l.reduce((s, d) => s + d[this.durees], 0);
+      const fait = (somme(DUREES.slice(0, i)) + DUREES[i][this.durees] * (this.etat.avance ?? 0)) / somme(DUREES);
+      this.etat.progres = Math.max(this.etat.progres ?? 0, fait); // ne recule jamais
+    }
     this.signaler({ ...this.etat });
   }
 
   // ----- Démarrage, arrêt, pause -----
 
-  /** Premier relevé peu après l'ouverture de Lupo, puis toutes les 30 minutes. */
-  demarrer(delai = 20_000): void {
+  /**
+   * Premier relevé à l'ouverture de Lupo, puis toutes les 30 minutes. Sans délai donné : presque tout de suite si le dernier
+   * cycle complet a plus de 30 min, sinon on attend qu'il les ait (Lupo fermé puis rouvert : rien à récupérer).
+   */
+  demarrer(delai?: number): void {
     this.arrete = false;
     this.lancerPointsDeControle();
-    this.planifier(delai);
+    const reste = Number(this.meta('cycleLe') ?? 0) + INTERVALLE - Date.now();
+    // Rien à rattraper : pas de barre de chargement hors de l'onglet Radar.
+    if (delai === undefined && reste > DEPART) this.etat.lancement = false;
+    this.planifier(delai ?? Math.min(INTERVALLE, Math.max(DEPART, reste)));
   }
 
   /**
    * Points de contrôle du journal WAL dans un thread à part (sa propre connexion). Sinon c'est le COMMIT qui les fait
    * (tous les ~4 Mo) : il recopie le journal dans la base et attend le disque — jusqu'à 6 s mesurées le 2026-12-02 pendant
-   * « Données partagées », tout Lupo figé (le Radar tourne dans le processus principal). Le serveur du radar n'appelle pas
+   * « Données partagées », tout Lupo figé (le Radar tournait alors dans le processus principal). Le serveur du radar n'appelle pas
    * `demarrer` : il garde les points de contrôle automatiques.
    */
   private lancerPointsDeControle(): void {
@@ -732,7 +770,7 @@ export class Radar {
       }
     };
     try {
-      const w = new Worker(CODE_POINTS_DE_CONTROLE, { eval: true, workerData: { fichier: path.join(this.dossier, 'radar.db'), ms: 2_000 } });
+      const w = new Worker(CODE_POINTS_DE_CONTROLE, { eval: true, workerData: { fichier: path.join(this.dossier, 'radar.db') } });
       w.unref();
       w.on('error', (e: Error) => this.journal(`Radar, points de contrôle : ${e.message}`));
       w.on('exit', () => {
@@ -741,7 +779,8 @@ export class Radar {
         remettre();
       });
       // journal_size_limit : le fichier du journal est raccourci quand il repart du début (sinon il garde sa plus grande taille).
-      this.db.exec(`PRAGMA wal_autocheckpoint = 0; PRAGMA journal_size_limit = ${JOURNAL_MAX / 2}`);
+      // cache_size : 64 Mo de pages gardées en mémoire (2 Mo d'origine, bien trop peu pour une base de 250 Mo).
+      this.db.exec(`PRAGMA wal_autocheckpoint = 0; PRAGMA journal_size_limit = ${JOURNAL_MAX / 4}; PRAGMA cache_size = -65536`);
       this.pointsDeControle = w;
     } catch (e) {
       this.journal(`Radar, points de contrôle : ${(e as Error).message}`);
@@ -752,13 +791,14 @@ export class Radar {
   /**
    * Entre deux paquets d'écriture : si le journal WAL dépasse `JOURNAL_MAX`, demande un point de contrôle au thread et
    * l'attend (personne n'écrit pendant ce temps, donc il rattrape tout et le journal repart du début au paquet suivant).
+   * `toujours` : même petit (fin d'un relevé, pour que Lupo n'ait rien à recopier en se fermant).
    */
-  private async viderJournal(): Promise<void> {
+  private async viderJournal(toujours = false): Promise<void> {
     const w = this.pointsDeControle;
     if (!w) return;
     try {
       // Pas de statSync : sous Windows, il attend la fin d'un point de contrôle en cours (jusqu'à 2,5 s mesurées).
-      if ((await fs.promises.stat(path.join(this.dossier, 'radar.db-wal'))).size < JOURNAL_MAX) return;
+      if (!toujours && (await fs.promises.stat(path.join(this.dossier, 'radar.db-wal'))).size < JOURNAL_MAX) return;
     } catch {
       return;
     }
@@ -840,6 +880,7 @@ export class Radar {
     // (favoris, thèmes et studios suivis, jeux trouvés ici). Serveur injoignable : tout est relevé ici, comme avant.
     let partage = false;
     if (this.serveur) {
+      this.durees = 1;
       this.publier({ enCours: 'Données partagées', avance: 0 });
       try {
         partage = await this.importerServeur();
@@ -847,6 +888,7 @@ export class Radar {
         this.journal(`Radar, données partagées : ${(e as Error).message}`);
       }
     }
+    if (!partage) this.durees = 2;
     const maintenant = Date.now();
     // Premier relevé après une absence de 3 h ou plus : récap au lieu des notifications d’alertes (pas sur le serveur, sans adresse de partage).
     const absence = this.serveur !== null && this.absentDepuis && maintenant - this.absentDepuis >= ABSENCE_RECAP ? this.absentDepuis : null;
@@ -892,8 +934,11 @@ export class Radar {
     this.enMarche = false;
     if (this.arrete) return;
     this.compter();
-    this.publier({ enCours: null, avance: undefined, erreur: erreurs.length ? erreurs.join(' · ') : undefined });
+    // Cycle complet sans erreur : au prochain lancement, inutile de recommencer avant 30 min (voir `demarrer`).
+    if (!erreurs.length) this.ecrireMeta('cycleLe', debut);
+    this.publier({ enCours: null, avance: undefined, lancement: false, erreur: erreurs.length ? erreurs.join(' · ') : undefined });
     if (this.serveur !== null) this.ecrireMeta('ouvertLe', Date.now());
+    void this.viderJournal(true);
     this.planifier(Math.max(5 * MIN, debut + INTERVALLE - Date.now()));
   }
 
@@ -1147,7 +1192,6 @@ export class Radar {
          percer = ?, percerRaisons = ?, bots = ?, botsRaisons = ?, recente = ?, ancienne = ?, j24 = ?, rythme = ? WHERE id = ?`,
     );
     for (let i = 0; i < jeux.length; i += 40) {
-      const debut = Date.now();
       this.transaction(() => {
         for (const j of jeux.slice(i, i + 40)) {
           const rel = lire.all(j.id, maintenant - JOURS_DETAILLES * JOUR) as unknown as Releve[];
@@ -1191,7 +1235,7 @@ export class Radar {
         }
       });
       this.publier({ avance: Math.min(1, (i + 40) / jeux.length) });
-      await respirer(debut); // SQLite bloque : on laisse respirer l'interface entre deux paquets
+      await respirer(); // laisse passer les demandes de l'interface entre deux paquets
       await this.viderJournal();
       if (this.arrete) return;
     }
@@ -1257,7 +1301,7 @@ export class Radar {
    * leurs jeux semblables sont recherchés une fois par jour. Un jeu délié de son projet n'est plus surveillé.
    */
   private async suivreMesJeux(): Promise<void> {
-    const miens = this.mesJeux().filter((j) => Number.isSafeInteger(j.id) && j.id > 0);
+    const miens = (await this.mesJeux()).filter((j) => Number.isSafeInteger(j.id) && j.id > 0);
     const t = Date.now();
     const ids = miens.map((j) => j.id);
     this.transaction(() => {
@@ -1379,7 +1423,7 @@ export class Radar {
         headers: { 'User-Agent': 'Lupo' },
         signal: AbortSignal.timeout(nom.startsWith('etat.json') ? 20_000 : 600_000),
       }).catch(() => null);
-    const lire = async (nom: string): Promise<Buffer> => {
+    const lire = async (nom: string, avancer?: (part: number) => void): Promise<Buffer> => {
       let r = await demander(nom);
       // Coupure passagère ou GitHub lent : une seconde chance 10 s plus tard avant d'avertir.
       if ((!r || r.status >= 500) && !this.arrete) {
@@ -1388,7 +1432,19 @@ export class Radar {
       }
       if (!r?.ok)
         throw Object.assign(new Error(r ? `le serveur a répondu ${r.status} (${nom})` : 'serveur injoignable (connexion ?)'), { status: r?.status });
-      return Buffer.from(await r.arrayBuffer());
+      const taille = Number(r.headers.get('content-length')) || 0;
+      if (!avancer || !taille || !r.body) return Buffer.from(await r.arrayBuffer());
+      const morceaux: Uint8Array[] = [];
+      let recu = 0;
+      let dit = 0;
+      for await (const m of r.body as unknown as AsyncIterable<Uint8Array>) {
+        morceaux.push(m);
+        recu += m.length;
+        if (recu / taille - dit < 0.02) continue;
+        dit = recu / taille;
+        avancer(Math.min(1, dit));
+      }
+      return Buffer.concat(morceaux);
     };
     const e = JSON.parse((await lire('etat.json')).toString('utf8')) as EtatServeur;
     if (e?.v !== 1 || !Array.isArray(e.lots)) return false;
@@ -1401,11 +1457,25 @@ export class Radar {
     for (const l of lots) if (l.jusqua > apresBase) fichiers.push({ nom: l.fichier, jusqua: l.jusqua });
     const temp = path.join(this.dossier, 'serveur.db');
     const limite = debutJour(jourDe(Date.now()) - JOURS_DETAILLES + 1);
+    // Le téléchargement compte pour 30 % de chaque fichier, la fusion pour le reste.
+    const avancer = (i: number, part: number) => this.publier({ avance: (i + part) / fichiers.length });
+    const recus = new Map<string, Promise<Buffer>>();
+    const commander = (i: number) => {
+      const { nom } = fichiers[i];
+      let p = recus.get(nom);
+      if (!p) {
+        p = lire(nom, nom === e.base?.fichier ? (x) => avancer(i, 0.3 * x) : undefined);
+        p.catch(() => {}); // lue (et traitée) à son tour
+        recus.set(nom, p);
+      }
+      return p;
+    };
     for (let i = 0; i < fichiers.length; i++) {
+      for (let k = i; k < Math.min(fichiers.length, i + AVANCE_LOTS); k++) void commander(k);
       let f = fichiers[i];
       let brut: Buffer;
       try {
-        brut = await lire(f.nom);
+        brut = await commander(i);
       } catch (err) {
         // Lot absent du serveur (son envoi y a raté) : la base complète le remplace, avec les lots plus récents qu'elle.
         const base = e.base;
@@ -1413,12 +1483,16 @@ export class Radar {
         const suite = lots.filter((l) => l.jusqua > base.jusqua).map((l) => ({ nom: l.fichier, jusqua: l.jusqua }));
         fichiers.splice(i, fichiers.length - i, { nom: base.fichier, jusqua: base.jusqua }, ...suite);
         f = fichiers[i];
-        brut = await lire(f.nom);
+        brut = await commander(i);
       }
+      recus.delete(f.nom);
       if (this.arrete) return false;
       fs.writeFileSync(temp, f.nom.endsWith('.gz') ? await promisify(zlib.gunzip)(brut) : brut);
       try {
-        const r = await fusionner(this.db, temp, limite, () => this.viderJournal());
+        const r = await fusionner(this.db, temp, limite, (part) => {
+          avancer(i, 0.3 + 0.7 * part);
+          return this.viderJournal();
+        });
         if (r.premier && (!this.etat.premierReleve || r.premier < this.etat.premierReleve)) {
           this.ecrireMeta('premierReleve', r.premier);
           this.etat.premierReleve = r.premier;

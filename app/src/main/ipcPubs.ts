@@ -1,7 +1,7 @@
 // Onglet Statistiques → Pubs : pubs sponsorisées et miniatures du jeu publié.
 import { dialog, ipcMain } from 'electron';
 import type { EtatPubs, PubsJeu } from '../shared/pubs';
-import { ecrirePubsCache, lirePubsCache, releverPubs } from './pubsJeu';
+import { ecrirePubsCache, images, lirePubsCache, releverPubs, textePubs } from './pubsJeu';
 import { ajouterAccueil, ajouterPage, lireMiniatures, reglerPage, reglerRotation, supprimerAccueil } from './miniaturesJeu';
 import { etat } from './etat';
 import { ErreurStats, FRAICHEUR_MS } from './statsJeu';
@@ -49,6 +49,29 @@ function etatDe(projet: string): EtatPubs {
 }
 
 const perime = (p: PubsJeu | null) => !p || Date.now() - Date.parse(p.date) > FRAICHEUR_MS;
+
+/** Pour un agent : les chiffres en texte, ou une image du relevé (seulement celles de ce jeu). */
+export async function pubsPourAgent(projet: string, image?: string): Promise<{ texte: string; image?: string }> {
+  jeuEtCle(projet);
+  let p = etatDe(projet).pubs;
+  let avis = '';
+  if (perime(p)) {
+    try {
+      p = await relever(projet);
+    } catch (e) {
+      if (!p) throw e;
+      avis = `⚠ Relevé impossible (${(e as Error).message}) : derniers chiffres connus.\n`;
+    }
+  }
+  if (!p) throw new Error('Aucun relevé.');
+  if (!image) return { texte: avis + textePubs(p) };
+  if (![...p.miniatures.map((m) => m.id), ...p.pubs.map((x) => x.imageId)].includes(image)) throw new Error(`Aucune image « ${image} » dans ce relevé : relis la liste.`);
+  const url = (await images([image], '768x432')).get(image); // les adresses gardées dans le relevé expirent
+  if (!url) throw new Error('Roblox ne donne pas cette image (en modération, supprimée ou réseau coupé).');
+  const r = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+  if (!r.ok) throw new Error(`Image illisible (${r.status}).`);
+  return { texte: `Image ${image}`, image: `data:image/png;base64,${Buffer.from(await r.arrayBuffer()).toString('base64')}` };
+}
 
 /** Jeu relié + clé, ou erreur lisible. */
 function jeuEtCle(projet: string): { cle: string; universeId: string; placeId?: string } {

@@ -8,7 +8,7 @@ const nouvelId = () => `e${Date.now().toString(36)}${Math.random().toString(36).
 
 /** Une équipe à partir des agents ouverts (leurs rôles). */
 export function equipeDesAgents(agents: Agent[]): Equipe {
-  return { id: nouvelId(), nom: '', membres: agents.map((a): MembreEquipe => (a.role ? { role: { ...a.role } } : {})) };
+  return { id: nouvelId(), nom: '', membres: agents.filter((a) => !a.fournisseur).map((a): MembreEquipe => (a.role ? { role: { ...a.role } } : {})) };
 }
 
 export const equipeVide = (): Equipe => ({ id: nouvelId(), nom: '', membres: [{}, {}] });

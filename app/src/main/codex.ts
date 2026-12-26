@@ -21,7 +21,7 @@ interface CommandeCodex {
 export type ConnexionCodex = 'chatgpt' | 'cle' | 'non';
 
 /** Environnement de Codex : PATH à jour, sans clé OpenAI (sinon il paierait à l'usage au lieu de l'abonnement). */
-async function envCodex(): Promise<Env> {
+export async function envCodex(): Promise<Env> {
   const env: Env = { ...process.env, PATH: await pathFrais() };
   for (const n of ['ELECTRON_RUN_AS_NODE', 'OPENAI_API_KEY', 'CODEX_API_KEY']) delete env[n];
   return env;
@@ -106,6 +106,8 @@ export async function deconnecterCodex(): Promise<void> {
 export interface DemandeCodex {
   description: string;
   format: 'carre' | 'paysage' | 'portrait' | 'miniature';
+  /** Maquette d'interface : le 16:9 n'est pas composé comme une miniature. */
+  maquette?: boolean;
   transparent: boolean;
   nombre: number;
   /** Image de départ (chemin absolu). */
@@ -123,7 +125,7 @@ function consigne(d: DemandeCodex): string {
   const l = [
     'Use the imagegen skill. Built-in image_gen tool path only: do not use the CLI fallback, do not write scripts, do not run shell commands (no OPENAI_API_KEY is available).',
     d.nombre > 1 ? `Generate exactly ${d.nombre} different variations (one image_gen call each).` : 'Generate exactly 1 image.',
-    `Size: ${FORMATS[d.format]}.`,
+    `Size: ${d.maquette ? FORMATS[d.format].replace(/, composed as.*$/, '') : FORMATS[d.format]}.`,
   ];
   if (d.transparent) l.push('Transparent background (PNG with alpha channel): isolated subject, no backdrop, no shadow on the ground.');
   if (d.reference) l.push('The attached image is the starting point: edit or imitate it as the request says.');
