@@ -16,6 +16,7 @@ import type { OptionsArbre, OptionsLogs, OptionsPlaytest, OptionsVerifMap } from
 import { scenarioAvecCode } from './scenarios';
 import { lirePlaces } from './placesProjet';
 import { fichierSons } from './sons';
+import { OUTILS_ECRITURE, refusCle } from './clesSecretes';
 import type { ArgsRetouche } from './images';
 import { noterDepense } from './depenseClaude';
 import { noterLimites } from './usageClaude';
@@ -24,6 +25,8 @@ import { videosYoutube } from './youtube';
 import { radarOuvert } from './ipcRadar';
 import { erreursPourAgent } from './ipcErreurs';
 import { statsPourAgent } from './ipcStats';
+import { passesJeu } from './passesJeu';
+import { lireJeu } from './placeRoblox';
 import type { ArgsAnimerUi } from './animationsUi';
 import { MOTIFS } from '../shared/moteurAnimJs';
 
@@ -43,6 +46,7 @@ const OUTIL_VOIR_CINE = 'mcp__logiciel__voir_cinematique';
 const OUTIL_RETOUCHE = 'mcp__logiciel__retoucher_image';
 const OUTIL_MARCHE = 'mcp__logiciel__marche_roblox';
 const OUTIL_STATS = 'mcp__logiciel__stats_jeu';
+const OUTIL_PASSES = 'mcp__logiciel__passes_jeu';
 const OUTIL_ERREURS = 'mcp__logiciel__erreurs_joueurs';
 const OUTIL_YOUTUBE = 'mcp__logiciel__videos_youtube';
 const OUTIL_MODELE = 'mcp__logiciel__generer_modele';
@@ -119,7 +123,7 @@ function consignesGeneration(c: ClesGeneration): string {
     }
   }
   if (!l.length) return '';
-  return `\nOutils de génération branchés (payants : un seul essai à la fois, et seulement quand l'utilisateur le veut) :\n${l.join('\n')}\nN'appelle pas ces API toi-même avec les clés : utilise ces outils. Option bibliotheque=true pour ranger aussi le fichier dans la bibliothèque partagée. Chaque résultat devient un asset de l'onglet Assets (brouillon) : pour une nouvelle version après « Refaire », relance l'outil avec asset=<id>.`;
+  return `\nOutils de génération branchés (payants : un seul essai à la fois, et seulement quand l'utilisateur le veut) :\n${l.join('\n')}\nN'appelle pas ces API toi-même (tu n'as pas les clés, Lupo les garde) : utilise ces outils. Option bibliotheque=true pour ranger aussi le fichier dans la bibliothèque partagée. Chaque résultat devient un asset de l'onglet Assets (brouillon) : pour une nouvelle version après « Refaire », relance l'outil avec asset=<id>.`;
 }
 /** Outils sans intérêt à l'écran (le choix et la validation ont leur propre carte ; ToolSearch charge juste des outils). */
 const OUTILS_CACHES = new Set([OUTIL_CHOIX, OUTIL_VALIDER, 'ToolSearch']);
@@ -272,6 +276,8 @@ export interface OptionsSession {
   modele?: string;
   effort?: string;
   env: Record<string, string | undefined>;
+  /** Clés des services activés (`clesServicesEnv`), pour les outils de Lupo : jamais dans `env`, que l'agent peut lire. */
+  cles: Record<string, string | undefined>;
   /** claude.exe à lancer (installé par l'utilisateur pour l'abonnement, ou celui embarqué pour la clé API). */
   binaire: string;
   /** Consignes de l'utilisateur ajoutées à celles de Lupo (Réglages → Agents). */
@@ -1091,8 +1097,8 @@ export class SessionClaude {
       ),
     ];
 
-    // Outils de génération : seulement pour les services activés (clé donnée dans l'environnement).
-    const cles = clesDepuisEnv(this.o.env);
+    // Outils de génération : seulement pour les services activés .
+    const cles = clesDepuisEnv(this.o.cles);
     const generation = [];
     const bibli = z.boolean().optional().describe('Ranger aussi le fichier dans la bibliothèque partagée de Lupo (défaut : non)');
     const assetExistant = z.string().optional().describe('Id d’un asset de l’onglet Assets : le résultat devient une nouvelle révision de cet asset (après « Refaire ») au lieu d’un nouvel asset');
@@ -1326,7 +1332,7 @@ export class SessionClaude {
       },
       async (a) => {
         try {
-          return { content: [{ type: 'text' as const, text: await videosYoutube({ youtube: this.o.env.YOUTUBE_API_KEY || undefined, gemini: this.o.env.GEMINI_VIDEO_API_KEY || cles.gemini }, a) }] };
+          return { content: [{ type: 'text' as const, text: await videosYoutube({ youtube: this.o.cles.YOUTUBE_API_KEY || undefined, gemini: this.o.cles.GEMINI_VIDEO_API_KEY || cles.gemini }, a) }] };
         } catch (e) {
           return { content: [{ type: 'text' as const, text: (e as Error).message }], isError: true };
         }
@@ -1345,6 +1351,24 @@ export class SessionClaude {
       async (a) => {
         try {
           return { content: [{ type: 'text' as const, text: await statsPourAgent(this.o.cwd, a) }] };
+        } catch (e) {
+          return { content: [{ type: 'text' as const, text: (e as Error).message }], isError: true };
+        }
+      },
+    );
+
+    const passes = tool(
+      'passes_jeu',
+      "Game Passes du jeu relié à ce projet, avec la clé Roblox gardée par Lupo. « lister » : nom, id et prix des passes existants (à faire d'abord). « creer » : crée UN pass (nom, description, prix), en vente et public tout de suite, impossible à supprimer ensuite → seulement après l'accord de l'utilisateur sur le nom et le prix. Renvoie l'id à mettre dans le code.",
+      {
+        action: z.enum(['lister', 'creer']),
+        nom: z.string().optional().describe('Pour creer : nom vu par les joueurs (en anglais, 50 caractères max)'),
+        description: z.string().optional().describe('Pour creer : ce que le pass donne (en anglais)'),
+        prix: z.number().optional().describe('Pour creer : prix en Robux'),
+      },
+      async (a) => {
+        try {
+          return { content: [{ type: 'text' as const, text: await passesJeu(this.o.cles.ROBLOX_API_KEY, lireJeu(this.o.cwd)?.universeId, a) }] };
         } catch (e) {
           return { content: [{ type: 'text' as const, text: (e as Error).message }], isError: true };
         }
@@ -1435,13 +1459,24 @@ Sons du jeu : tous les effets sonores sont dans ${sons} (onglet Sons de Lupo, o�
         systemPrompt: { type: 'preset', preset: 'claude_code', append: consignes },
         // La mémoire automatique de Claude Code est coupée : les souvenirs passent par retenir / oublier (visibles dans Lupo).
         settings: { autoMemoryEnabled: false, disableAllHooks: true }, // pas les hooks de l'utilisateur (ex. notification « Stop ») : Lupo a ses propres notifications
-        mcpServers: { ...ajoutes, logiciel: createSdkMcpServer({ name: 'logiciel', version: '0.1.0', tools: [proposer, exemples, genreJeu, choisirDa, noterDa, materiauStuds, montrer, voirAnimation, voirEcran, animerUiOutil, voirAnimUi, voirEffet, voirCine, retouche, versEcran, valider, retenir, oublierOutil, marche, youtube, statsJeu, erreursJoueurs, ...studio, ...studioOutils, ...generation] }) },
+        mcpServers: { ...ajoutes, logiciel: createSdkMcpServer({ name: 'logiciel', version: '0.1.0', tools: [proposer, exemples, genreJeu, choisirDa, noterDa, materiauStuds, montrer, voirAnimation, voirEcran, animerUiOutil, voirAnimUi, voirEffet, voirCine, retouche, versEcran, valider, retenir, oublierOutil, marche, youtube, statsJeu, passes, erreursJoueurs, ...studio, ...studioOutils, ...generation] }) },
         plugins: this.o.plugin ? [{ type: 'local', path: this.o.plugin }] : undefined,
         ...(deleguer ? { agents: SOUS_AGENTS_LECTURE } : {}),
         // Sans autorisation : lire un skill, regarder Studio (rien n'est modifié). studio_code demande (il modifie la place).
         // Garde des Inspirations : Blender lancé pour créer un modèle sans avoir regardé les exemples → refusé.
         hooks: {
           PreToolUse: [
+            // Clé secrète écrite dans le jeu → refusé, quel que soit le mode d'autorisation (sous-agents compris).
+            {
+              matcher: OUTILS_ECRITURE,
+              hooks: [
+                async (entree) => {
+                  const e = entree as { tool_name?: string; tool_input?: Record<string, unknown> };
+                  const refus = refusCle(String(e.tool_name), e.tool_input ?? {});
+                  return refus ? { hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'deny' as const, permissionDecisionReason: refus } } : {};
+                },
+              ],
+            },
             {
               matcher: 'Bash|PowerShell|mcp__blender__execute_blender_code.*',
               hooks: [
@@ -1464,6 +1499,8 @@ Sons du jeu : tous les effets sonores sont dans ${sons} (onglet Sons de Lupo, o�
           // Un scénario avec des étapes code / verifier / attendre_que fait aussi tourner du Luau de l'agent.
           const avecCode = (typeof entree.code === 'string' && entree.code.trim() !== '') || (outil === OUTIL_PLAYTEST && scenarioAvecCode(entree.scenario, this.o.cwd));
           if ((outil === OUTIL_RAFALE || outil === OUTIL_PLAYTEST) && !avecCode) return Promise.resolve({ behavior: 'allow' as const, updatedInput: entree });
+          // Game Passes : lister est libre ; créer (public, définitif) se demande à chaque fois, sans « toujours autoriser ».
+          if (outil === OUTIL_PASSES) return entree.action === 'lister' ? Promise.resolve({ behavior: 'allow' as const, updatedInput: entree }) : this.demanderPermission(outil, entree, signal);
           return this.demanderPermission(outil, entree, signal, suggestions);
         },
         stderr: (d) => console.error('[claude]', d),

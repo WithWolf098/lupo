@@ -1802,7 +1802,7 @@ export interface PublicationPlace {
 }
 
 /** Contrôle avant publication (fenêtre « Publier ») : un point par sujet. */
-export type IdControle = 'maturite' | 'chat' | 'hasard' | 'textures' | 'manette' | 'remotes' | 'pieges';
+export type IdControle = 'maturite' | 'chat' | 'hasard' | 'textures' | 'manette' | 'remotes' | 'cles' | 'pieges';
 
 export interface PointControle {
   id: IdControle;

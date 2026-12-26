@@ -75,7 +75,7 @@ Le modèle « Jeu complet » (`Sauvegarde.ts`) fait déjà tout ce qui suit : **
 ## Liste de contrôle avant de dire que c'est fini
 - [ ] Aucune valeur importante modifiée par le client.
 - [ ] Chaque `OnServerEvent` vérifie débit, types, plages, règles.
-- [ ] Aucun secret (clé API, webhook) dans `src/client/` ou `src/shared/`.
+- [ ] Aucun secret (clé API, webhook) écrit dans le code, même côté serveur (Lupo refuse l'écriture) : `HttpService.GetSecret("nom")` côté serveur, la valeur rangée par l'utilisateur dans les Secrets de l'expérience (Creator Hub ; pour Studio : secrets locaux, paramètres de l'expérience → Sécurité). Un secret ne s'affiche pas et n'existe pas côté client.
 - [ ] Sauvegarde : chargement raté ≠ profil vide ; `BindToClose` présent et qui attend la fin des écritures ; prochaine sauvegarde planifiée avant l'écriture ; une erreur 502 se réessaie (elle ne coupe pas les sauvegardes) ; un champ renommé ou dont le type a changé a sa migration (`VERSION_PROFIL` augmentée) ; si on garde tous les reçus d'achat, la taille est surveillée.
 - [ ] Achats dans `ProcessReceipt`, sans double don.
 - [ ] État du joueur nettoyé dans `PlayerRemoving`.

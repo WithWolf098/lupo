@@ -24,7 +24,7 @@ import { suiviPourConsignes } from './suivi';
 import { annulerRoutage, bilanRoutage, noterCorrection, routerMessage } from './routage';
 import { fichiersDesAutres, noterOutilFichier, oublierFichiersAgent } from './fichiersAgents';
 import { debutFabrication, demanderValidation, finFabrication } from './assets';
-import { ecrireReglagesFichier, lireReglagesFichier, prefsDe } from './reglages';
+import { clesServicesEnv, ecrireReglagesFichier, lireReglagesFichier, prefsDe } from './reglages';
 import { binaireClaude, envClaude } from './compteClaude';
 import { estEcranFichier, montrerModele, rendreApercu, voirAnimation } from './apercusAgents';
 import { ecrireDansService, envoyerImageEcran, imageVersEcran, retoucherImage } from './images';
@@ -65,6 +65,7 @@ export function brancherIpcClaude(): void {
           modele,
           effort,
           env: envClaude(),
+          cles: clesServicesEnv(lireReglagesFichier()),
           binaire: binaireClaude(),
           plugin: etat.pluginSkills,
           consignes: prefsDe(lireReglagesFichier()).instructions,

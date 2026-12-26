@@ -4,6 +4,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { EtatControle, IdControle, JeuRoblox, PointControle } from '../shared/api';
+import { trouverCles } from './clesSecretes';
 
 const DOSSIERS_IGNORES = new Set(['node_modules', 'out', 'include', 'packages', 'devpackages', 'serverpackages', 'release', 'build']);
 const EXT_CODE = /\.(tsx?|luau?)$/i;
@@ -433,7 +434,20 @@ function remotes(code: FichierCode[]): PointControle {
   return { id, etat: 'ok', cas: 'ok', valeurs: { n: total } };
 }
 
-// ---------- 7. Pièges du code (repères RoClicks « game_check ») ----------
+// ---------- 7. Clés secrètes ----------
+
+/** Client ou partagé : les joueurs reçoivent ce code → problème. Serveur : pas visible en jeu, mais à ranger dans les Secrets. */
+function cles(code: FichierCode[]): PointControle {
+  const id: IdControle = 'cles';
+  const trouvees = code.flatMap((f) => trouverCles(f.texte).map((c) => ({ visible: f.cote !== 'serveur', ou: endroit(f, c.index, c.nom) })));
+  if (!trouvees.length) return { id, etat: 'ok', cas: 'ok' };
+  const visibles = trouvees.filter((c) => c.visible);
+  const endroits = [...visibles, ...trouvees.filter((c) => !c.visible)].map((c) => c.ou).slice(0, 12);
+  if (visibles.length) return { id, etat: 'probleme', cas: 'visibles', valeurs: { n: visibles.length }, endroits };
+  return { id, etat: 'attention', cas: 'serveur', valeurs: { n: trouvees.length }, endroits };
+}
+
+// ---------- 8. Pièges du code (repères RoClicks « game_check ») ----------
 
 /** Ligne commentée (// ou --) : ignorée. */
 function commente(t: string, index: number): boolean {
@@ -529,7 +543,7 @@ export async function controlerPublication(projet: string, jeu: JeuRoblox | null
     studio: !!releve,
     fichiers: code.length,
     points: code.length
-      ? [pointMaturite, chat(code, releve), hasard(code), textures(releve), manette(code), remotes(code), pieges(code)]
+      ? [pointMaturite, chat(code, releve), hasard(code), textures(releve), manette(code), remotes(code), cles(code), pieges(code)]
       : // Pas de code dans le projet (tout est dans Studio) : Lupo ne peut pas lire le jeu.
         [
           pointMaturite,
@@ -538,6 +552,7 @@ export async function controlerPublication(projet: string, jeu: JeuRoblox | null
           textures(releve),
           { id: 'manette', etat: 'inconnu', cas: 'sansCode' },
           { id: 'remotes', etat: 'inconnu', cas: 'sansCode' },
+          { id: 'cles', etat: 'inconnu', cas: 'sansCode' },
           { id: 'pieges', etat: 'inconnu', cas: 'sansCode' },
         ],
   };

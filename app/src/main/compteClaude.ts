@@ -5,8 +5,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { cheminBinaireClaude } from './claude';
 import { commandeBibli } from './chemins';
-import { claudeConnecte, trouverClaudeOfficiel } from './services';
-import { cleApi, clesServicesEnv, lireReglagesFichier, racine } from './reglages';
+import { VARIABLES_ENV, claudeConnecte, trouverClaudeOfficiel } from './services';
+import { cleApi, lireReglagesFichier, racine } from './reglages';
 import { etat, fermerSession } from './etat';
 
 type Env = Record<string, string | undefined>;
@@ -26,7 +26,7 @@ function envSans(...noms: string[]): Env {
 export function envClaude(): Env {
   const r = lireReglagesFichier();
   const env: Env = {
-    ...envSans('ANTHROPIC_API_KEY'),
+    ...envSans('ANTHROPIC_API_KEY', ...Object.values(VARIABLES_ENV)), // aussi celles posées dans Windows par l'utilisateur
     CLAUDE_AGENT_SDK_CLIENT_APP: `lupo/${VERSION}`,
     LOGICIEL_RACINE: racine(), // dossier de stockage (bibliothèque) pour bibli.cmd
     LOGICIEL_BIBLI: commandeBibli(),
@@ -40,8 +40,8 @@ export function envClaude(): Env {
     delete env.ANTHROPIC_AUTH_TOKEN;
     if (!claudeConnecte()) throw new Error('Claude Code n’est pas connecté à ton compte Claude : ouvre les Réglages (roue dentée) → « Se connecter ».');
   }
-  // Clés des services de génération activés (Meshy, ElevenLabs…), utilisables par les agents.
-  Object.assign(env, clesServicesEnv(r));
+  // Jamais les clés des services (Roblox, Meshy, OpenAI…) ici : un agent trompé par une page ou un fichier piégé pourrait les envoyer.
+  // Les outils de Lupo s'en servent à sa place (`cles` de `OptionsSession`).
   if (etat.cheminBlender) env.BLENDER_EXE = etat.cheminBlender; // les agents peuvent lancer Blender sans fenêtre
   return env;
 }

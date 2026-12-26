@@ -59,6 +59,8 @@ export interface ReglagesFichier {
   /** Son des notifications choisi par l'utilisateur (copié dans userData/sons) ; absent = son de base. */
   sonNotification?: { nom: string; fichier: string };
   prefs?: Partial<Preferences>;
+  /** `prefs.serveursMcp` chiffré (JSON) : présent dans le fichier ; en mémoire, seulement s'il est illisible. */
+  mcpChiffre?: string;
   equipes?: Equipe[];
 }
 
@@ -204,10 +206,39 @@ const fichierReglages = () => path.join(app.getPath('userData'), 'reglages.json'
 
 export function lireReglagesFichier(): ReglagesFichier {
   const r = lireJson<Partial<ReglagesFichier> | null>(fichierReglages(), null) ?? {};
-  return { modele: '', ...r, auth: r.auth === 'cle' ? 'cle' : 'abonnement' };
+  return { modele: '', ...ouvrirMcp(r), auth: r.auth === 'cle' ? 'cle' : 'abonnement' };
 }
 
-export const ecrireReglagesFichier = (r: ReglagesFichier) => ecrireJson(fichierReglages(), r);
+export const ecrireReglagesFichier = (r: ReglagesFichier) => ecrireJson(fichierReglages(), fermerMcp(r));
+
+// Serveurs MCP de l'utilisateur : leurs clés (variables, en-têtes, arguments, adresse) sont chiffrées comme les autres.
+// Tout passe par lire / ecrireReglagesFichier : le reste du code voit `prefs.serveursMcp` comme avant.
+
+function ouvrirMcp(r: Partial<ReglagesFichier>): Partial<ReglagesFichier> {
+  if (!r.mcpChiffre) return r;
+  try {
+    const serveursMcp = JSON.parse(dechiffrer(r.mcpChiffre) ?? '') as ServeurMcp[];
+    const { mcpChiffre: _, ...reste } = r;
+    return { ...reste, prefs: { ...r.prefs, serveursMcp } };
+  } catch {
+    return r; // illisible (autre compte Windows…) : gardé tel quel, rien n'est perdu
+  }
+}
+
+function fermerMcp(r: ReglagesFichier): ReglagesFichier {
+  const liste = r.prefs?.serveursMcp;
+  if (!liste) return r;
+  const { serveursMcp: _, ...prefs } = r.prefs!;
+  if (!liste.length) return { ...r, prefs }; // vide : un `mcpChiffre` illisible reste dans le fichier
+  if (!safeStorage.isEncryptionAvailable()) return r; // mieux vaut en clair que perdu
+  return { ...r, prefs, mcpChiffre: chiffrer(JSON.stringify(liste)) };
+}
+
+/** Au lancement : serveurs MCP encore en clair (Lupo ≤ 0.1.42) → chiffrés. */
+export function chiffrerAnciensMcp(): void {
+  const brut = lireJson<Partial<ReglagesFichier> | null>(fichierReglages(), null);
+  if (brut?.prefs?.serveursMcp?.length) ecrireReglagesFichier(lireReglagesFichier());
+}
 
 export function reglagesPublics(r: ReglagesFichier): Reglages {
   const services: Reglages['services'] = {};

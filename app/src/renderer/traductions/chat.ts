@@ -358,6 +358,8 @@ export const EN_CHAT: Record<string, string> = {
   'Réponse de {nom} à réaliser : « {texte} »': 'Answer from {nom} to build: “{texte}”',
   'Demande de l’utilisateur :': 'The user’s request:',
   'lit les chiffres du jeu': 'reads the game’s numbers',
+  'lit les Game Passes': 'reads the Game Passes',
+  'crée un Game Pass': 'creates a Game Pass',
   'regarde les erreurs des joueurs': 'looks at the players’ errors',
   'Marché Roblox': 'Roblox market',
   'cherche des vidéos': 'searching for videos',

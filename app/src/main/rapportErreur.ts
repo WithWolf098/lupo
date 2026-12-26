@@ -1,6 +1,8 @@
 import { app } from 'electron';
 import * as os from 'node:os';
+import { masquerCles } from './clesSecretes';
 import { lireJournal } from './journal';
+import { dechiffrer, lireReglagesFichier } from './reglages';
 
 /**
  * Rapport d'erreur envoyé au créateur : Lupo l'envoie à un petit relais (`relais-rapports/`, Worker Cloudflare)
@@ -14,16 +16,29 @@ const ENTREES_MAX = 30;
 const PAUSE_MS = 30_000; // un seul envoi toutes les 30 s (anti-spam)
 let dernierEnvoi = 0;
 
+/** Toutes les clés enregistrées dans Lupo (services désactivés compris) : effacées telles quelles du rapport. */
+function clesEnregistrees(): string[] {
+  const r = lireReglagesFichier();
+  const chiffrees = [r.cleApi, r.robloxGroupe?.cle, ...Object.values(r.services ?? {}).map((s) => s?.cle)].map((c) => dechiffrer(c));
+  // Serveurs MCP : variables et en-têtes assez longs pour être une clé (pas « true », « production »…).
+  const mcp = (r.prefs?.serveursMcp ?? []).flatMap((s) => [...Object.values(s.env ?? {}), ...Object.values(s.entetes ?? {})]).filter((v) => String(v).length >= 16);
+  return [...chiffrees, ...mcp].filter((c): c is string => typeof c === 'string' && c.length >= 8);
+}
+
 /** Retire ce qui est personnel : dossier utilisateur Windows, clés API, jetons. */
 export function nettoyer(texte: string): string {
   const accueil = os.homedir();
   const echappe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return texte
+  let propre = texte;
+  for (const cle of clesEnregistrees()) propre = propre.replaceAll(cle, '<clé>');
+  return masquerCles(propre)
     .replace(new RegExp(echappe(accueil).replace(/\\\\/g, '[\\\\/]'), 'gi'), '~')
     .replace(new RegExp(echappe(os.userInfo().username), 'gi'), '<utilisateur>')
-    .replace(/sk-ant-[\w-]+/g, '<clé>')
+    .replace(/\b(?:sk-|sk_|msy_|AIza|gh[pousr]_|github_pat_)[\w-]{16,}/g, '<clé>')
+    .replace(/\beyJ[\w-]+\.[\w-]+(?:\.[\w-]+)?/g, '<jeton>')
+    .replace(/(webhooks\/\d+\/)[\w-]+/g, '$1<clé>')
     .replace(/Bearer\s+[\w.~+/=-]+/gi, 'Bearer <jeton>')
-    .replace(/(x-api-key["':=\s]+)[\w-]+/gi, '$1<clé>');
+    .replace(/(x-api-key["':=\s]+)[\w+/=-]+/gi, '$1<clé>');
 }
 
 export function construireRapport(): string {

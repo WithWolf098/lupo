@@ -21,7 +21,7 @@ import { brancherJournalMain, journaliser, surNouvelleLigne } from './journal';
 import { preparerPluginSkills } from './skills';
 import { viderAttente } from './versions';
 import { brancherAssets, brancherEtapes, debutFabrication, demanderValidation } from './assets';
-import { cleRobloxCompte, lireReglagesFichier, prefsDe, reprendreAnciensReglages } from './reglages';
+import { chiffrerAnciensMcp, cleRobloxCompte, lireReglagesFichier, prefsDe, reprendreAnciensReglages } from './reglages';
 import { imageDuDecalBinaire, publierRevisionRoblox } from './creerAsset';
 import { rendreApercu, vignetteEcran, voirAnimation } from './apercusAgents';
 import { brancherIpcProjets, chargerStockage } from './ipcProjets';
@@ -325,6 +325,7 @@ async function avecCors(r: Promise<Response>, type: string): Promise<Response> {
 
 app.whenReady().then(() => {
   void rafraichirPath().catch(() => {}); // Node.js installé après la session Windows : trouvé quand même
+  chiffrerAnciensMcp();
   definirBlenderManuel(lireReglagesFichier().blender);
   etat.blender = new Blender(path.join(app.getPath('userData'), 'apercus'));
   void etat.blender.chemin().then((c) => (etat.cheminBlender = c));

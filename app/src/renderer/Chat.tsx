@@ -1,6 +1,6 @@
 import Choix from './Choix';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { marked } from 'marked';
+import { Marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { MIME_ASSET, NOMS_STYLES_3D, THEMES_DA } from '../shared/api';
 import type { AssetGlisse, AssetJoint, ImageJointe, InfoConversation, ChoixStyle3D, ModeExemple, ModePermission, Projet, Question, ReponseAsset, ReservationStudio, SourceExemple, Style3D, TypeAsset } from '../shared/api';
@@ -44,6 +44,7 @@ import {
   IOutil,
   IRadar,
   ISon,
+  IEtoile,
   IStats,
   IStop,
   ISync,
@@ -182,8 +183,50 @@ export const LIBELLES_ETAT: Record<Etat, string> = {
   erreur: 'Erreur',
 };
 
+const echapper = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/** Bloc de code avec son bouton « Copier ». Un texte (prompt, message) passe à la ligne ; du vrai code ou un schéma en colonnes défile de côté. */
+const markdownChat = new Marked({
+  renderer: {
+    code({ text, lang }) {
+      const langue = (lang ?? '').trim().split(/\s+/)[0].toLowerCase();
+      const prose = ['', 'text', 'txt', 'plaintext', 'markdown', 'md', 'prompt'].includes(langue) && !/[\u2500-\u257f]/.test(text);
+      const nom = echapper(t('Copier'));
+      return `<div class="bloc-code${prose ? ' prose' : ''}"><button type="button" class="copier-bloc" title="${nom}" aria-label="${nom}"></button><pre><code>${echapper(text)}\n</code></pre></div>`;
+    },
+  },
+});
+
 function md(texte: string): string {
-  return DOMPurify.sanitize(marked.parse(texte, { async: false, gfm: true, breaks: true }) as string, { ADD_ATTR: ['target'] });
+  return DOMPurify.sanitize(markdownChat.parse(texte, { async: false, gfm: true, breaks: true }) as string, { ADD_ATTR: ['target'] });
+}
+
+/** Texte Markdown du chat. Les boutons « Copier » des blocs sont dans le HTML : un seul clic écouté ici pour tous. */
+function TexteMarkdown({ texte, className = 'markdown' }: { texte: string; className?: string }) {
+  const html = useMemo(() => ({ __html: md(texte) }), [texte]);
+  return (
+    <div
+      className={className}
+      dangerouslySetInnerHTML={html}
+      onClick={(e) => {
+        const bouton = (e.target as HTMLElement).closest<HTMLButtonElement>('.copier-bloc');
+        const code = bouton?.parentElement?.querySelector('pre')?.textContent;
+        if (!bouton || !code) return;
+        const nommer = (nom: string) => {
+          bouton.title = nom;
+          bouton.setAttribute('aria-label', nom);
+        };
+        void api.copier(code.replace(/\n$/, '')).then(() => {
+          bouton.classList.add('copie');
+          nommer(t('Copié'));
+          setTimeout(() => {
+            bouton.classList.remove('copie');
+            nommer(t('Copier'));
+          }, 1500);
+        });
+      }}
+    />
+  );
 }
 
 /** Bouton sous un message (à gauche, visible au survol) : copie son texte d'origine, puis montre une coche. */
@@ -327,6 +370,13 @@ function decrireBrut(nom: string, e: Record<string, unknown>): Description {
       return { icone: i(IOeil), verbe: 'Vérification', enCours: 'regarde la cinématique', detail: nomDe(chaine(e.fichier)) };
     case 'mcp__logiciel__stats_jeu':
       return { icone: i(IStats), verbe: 'Statistiques', enCours: 'lit les chiffres du jeu', detail: typeof e.jours === 'number' ? t('{n} jours', { n: e.jours }) : '' };
+    case 'mcp__logiciel__passes_jeu':
+      return {
+        icone: i(IEtoile),
+        verbe: 'Game Passes',
+        enCours: e.action === 'creer' ? 'crée un Game Pass' : 'lit les Game Passes',
+        detail: e.action === 'creer' ? [chaine(e.nom), typeof e.prix === 'number' ? `${e.prix} R$` : ''].filter(Boolean).join(' · ') : '',
+      };
     case 'mcp__logiciel__pubs_miniatures':
       return { icone: i(IImage), verbe: 'Pubs et miniatures', enCours: 'regarde tes miniatures et tes pubs', detail: chaine(e.image) };
     case 'mcp__logiciel__erreurs_joueurs':
@@ -576,7 +626,7 @@ function CartePassation({
           : t('Claude a reçu la fiche avec le premier message.')}
         {el.parHaiku ? ' ' + t('Fiche écrite par Haiku.') : ''}
       </p>
-      {ouverte && <div className="carte-passation-fiche markdown" dangerouslySetInnerHTML={{ __html: md(el.fiche) }} />}
+      {ouverte && <TexteMarkdown className="carte-passation-fiche markdown" texte={el.fiche} />}
     </div>
   );
 }
@@ -1013,7 +1063,7 @@ export function PanneauAgent({ agentId, projet, actif, compact, agrandi, onAgran
             case 'rapide':
               return (
                 <div key={x.id} className={`msg-claude msg-rapide ${x.corrige ? 'corrige' : ''}`}>
-                  <div className="markdown" dangerouslySetInnerHTML={{ __html: md(x.texte) }} />
+                  <TexteMarkdown texte={x.texte} />
                   <div className="pied-rapide">
                     <span
                       title={t('Question générale : réponse d’un modèle léger, sans outils ni accès au projet. L’agent la reçoit avec ton prochain message. ({raison})', {
@@ -1045,7 +1095,7 @@ export function PanneauAgent({ agentId, projet, actif, compact, agrandi, onAgran
               const repartir = !!x.uuid && !!agent.sessionId && !agent.enCours && !agent.fiche && finale && i + 2 < agent.elements.length;
               return (
                 <div key={x.cle} className="msg-claude">
-                  <div className="markdown" dangerouslySetInnerHTML={{ __html: md(x.texte) }} />
+                  <TexteMarkdown texte={x.texte} />
                   {x.texte.trim() && <BoutonCopier texte={x.texte} />}
                   {finale && chatgpt && (
                     <span className={`actions-ia ${i + 2 === agent.elements.length ? 'derniere' : ''}`}>

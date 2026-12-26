@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { messageBlocage, verifierFichiers } from './secrets.mjs'
 
 const racine = process.cwd()
 const message = process.argv[2] || 'Mise à jour du code'
@@ -28,21 +29,11 @@ for (const f of fichiers) {
   cpSync(join(racine, f), cible)
 }
 
-// Analyse des secrets sur les fichiers texte copiés
-const motifs = [
-  /sk-[A-Za-z0-9_-]{20,}/, /AIza[0-9A-Za-z_-]{30,}/, /ghp_[A-Za-z0-9]{30,}/, /github_pat_/,
-  /xox[bp]-/, /AKIA[0-9A-Z]{16}/, /BEGIN (RSA |EC )?PRIVATE KEY/, /discord(app)?\.com\/api\/webhooks\/\d+/,
-]
-const trouves = []
-for (const f of fichiers) {
-  if (f === 'outils/exporter-open-source.mjs') continue // contient les motifs eux-mêmes
-  if (!/\.(ts|tsx|js|mjs|json|md|cmd|ps1|py|luau|lua|yml|yaml|txt|css|html|vbs)$/i.test(f)) continue
-  let texte
-  try { texte = readFileSync(join(clone, f), 'utf8') } catch { continue }
-  for (const re of motifs) if (re.test(texte)) trouves.push(`${f} (${re})`)
-}
+// Clé secrète dans un fichier copié → rien n'est envoyé
+const trouves = verifierFichiers(clone, fichiers)
 if (trouves.length) {
-  console.error('SECRET POSSIBLE, envoi annulé :\n' + trouves.join('\n'))
+  console.error(messageBlocage(trouves, 'envoi'))
+  rmSync(dossier, { recursive: true, force: true })
   process.exit(1)
 }
 

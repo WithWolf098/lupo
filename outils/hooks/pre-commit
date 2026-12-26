@@ -1,0 +1,4 @@
+#!/bin/sh
+# Refuse un commit qui contient une clé secrète (voir outils/secrets.mjs).
+# Activé par : git config core.hooksPath outils/hooks (et ../outils/hooks dans radar-serveur)
+exec node "$(dirname "$0")/../secrets.mjs" --index

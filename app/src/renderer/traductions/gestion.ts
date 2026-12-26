@@ -317,6 +317,18 @@ export const EN_GESTION: Record<string, string> = {
   '{n} remotes à contrôler côté serveur': '{n} remotes to check on the server',
   'Le serveur utilise une valeur envoyée par le joueur sans la vérifier : un tricheur peut envoyer n’importe quoi (argent, dégâts…).':
     'The server uses a value sent by the player without checking it: a cheater can send anything (money, damage…).',
+  'Pas de clé secrète dans le code': 'No secret key in the code',
+  'Clés API, cookies Roblox et webhooks Discord : rien trouvé.': 'API keys, Roblox cookies and Discord webhooks: none found.',
+  '{n} clé secrète visible par les joueurs': '{n} secret key visible to players',
+  '{n} clés secrètes visibles par les joueurs': '{n} secret keys visible to players',
+  'Le code client ou partagé arrive chez les joueurs : un tricheur peut lire la clé et s’en servir. Retire-la, puis crée une nouvelle clé et supprime l’ancienne.':
+    'Client or shared code reaches the players: a cheater can read the key and use it. Remove it, then create a new key and delete the old one.',
+  '{n} clé secrète dans le code du serveur': '{n} secret key in the server code',
+  '{n} clés secrètes dans le code du serveur': '{n} secret keys in the server code',
+  'Les joueurs ne la voient pas, mais toute personne qui a une copie du projet peut la lire. Range-la dans les Secrets de l’expérience (Creator Hub).':
+    'Players can’t see it, but anyone with a copy of the project can read it. Store it in the experience’s Secrets (Creator Hub).',
+  'Retire la clé du code. Lis-la avec HttpService:GetSecret("nom_du_secret"), dans un script serveur seulement ; si le client s’en servait, déplace l’appel côté serveur. N’écris jamais la clé ailleurs ni dans ta réponse. Dis-moi quel nom donner au secret dans le Creator Hub, et rappelle-moi de remplacer la clé par une nouvelle.':
+    'Remove the key from the code. Read it with HttpService:GetSecret("secret_name"), in a server script only; if the client was using it, move the call to the server. Never write the key anywhere else or in your reply. Tell me what name to give the secret in the Creator Hub, and remind me to replace the key with a new one.',
   'Pas de piège connu dans le code': 'No known pitfalls in the code',
   'Un seul ProcessReceipt, pas de données privées envoyées à tous, pas de WaitForChild sans délai côté serveur.':
     'A single ProcessReceipt, no private data sent to everyone, no WaitForChild without a timeout on the server.',

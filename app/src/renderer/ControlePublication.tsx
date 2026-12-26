@@ -91,6 +91,18 @@ function phrases(p: PointControle): { texte: string; detail: string } {
         texte: tn(n, '{n} remote à contrôler côté serveur', '{n} remotes à contrôler côté serveur'),
         detail: t('Le serveur utilise une valeur envoyée par le joueur sans la vérifier : un tricheur peut envoyer n’importe quoi (argent, dégâts…).'),
       };
+    case 'cles.ok':
+      return { texte: t('Pas de clé secrète dans le code'), detail: t('Clés API, cookies Roblox et webhooks Discord : rien trouvé.') };
+    case 'cles.visibles':
+      return {
+        texte: tn(n, '{n} clé secrète visible par les joueurs', '{n} clés secrètes visibles par les joueurs'),
+        detail: t('Le code client ou partagé arrive chez les joueurs : un tricheur peut lire la clé et s’en servir. Retire-la, puis crée une nouvelle clé et supprime l’ancienne.'),
+      };
+    case 'cles.serveur':
+      return {
+        texte: tn(n, '{n} clé secrète dans le code du serveur', '{n} clés secrètes dans le code du serveur'),
+        detail: t('Les joueurs ne la voient pas, mais toute personne qui a une copie du projet peut la lire. Range-la dans les Secrets de l’expérience (Creator Hub).'),
+      };
     case 'pieges.ok':
       return { texte: t('Pas de piège connu dans le code'), detail: t('Un seul ProcessReceipt, pas de données privées envoyées à tous, pas de WaitForChild sans délai côté serveur.') };
     case 'pieges.trouves':
@@ -117,6 +129,7 @@ const CONSEILS: Partial<Record<IdControle, string>> = {
   manette: 'Ajoute un bouton de manette pour chaque action au clavier (ContextActionService), et vérifie que les menus se parcourent à la manette.',
   remotes:
     'Vérifie côté serveur chaque valeur envoyée par le joueur (type, NaN, limites, valeur permise, distance, débit) comme dans le skill serveur-securise. Le client envoie une intention, jamais un résultat.',
+  cles: 'Retire la clé du code. Lis-la avec HttpService:GetSecret("nom_du_secret"), dans un script serveur seulement ; si le client s’en servait, déplace l’appel côté serveur. N’écris jamais la clé ailleurs ni dans ta réponse. Dis-moi quel nom donner au secret dans le Creator Hub, et rappelle-moi de remplacer la clé par une nouvelle.',
   pieges:
     'Un seul MarketplaceService.ProcessReceipt pour tout le jeu (regroupe les produits dans une table). Les données d’un joueur partent avec FireClient(joueur, …), jamais FireAllClients. Côté serveur, donne un délai à WaitForChild (ex. 10) et gère le cas où l’objet n’arrive pas. Si un point est voulu, laisse-le et dis-le moi.',
 };
