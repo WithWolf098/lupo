@@ -20,6 +20,7 @@ import {
   supprimerConversation,
 } from './conversations';
 import { memoirePourConsignes, oublier, retenir } from './memoire';
+import { conceptionPourConsignes } from './notesConception';
 import { suiviPourConsignes } from './suivi';
 import { annulerRoutage, bilanRoutage, noterCorrection, routerMessage } from './routage';
 import { fichiersDesAutres, noterOutilFichier, oublierFichiersAgent } from './fichiersAgents';
@@ -73,8 +74,8 @@ export function brancherIpcClaude(): void {
           serveursMcp: prefsDe(lireReglagesFichier()).serveursMcp,
           role: typeof role === 'string' ? role.slice(0, 6000) : undefined,
           memoire: {
-            consignes: () => memoirePourConsignes(projet) + suiviPourConsignes(projet),
-            retenir: (portee, texte) => retenir(portee, projet, texte),
+            consignes: () => memoirePourConsignes(projet) + conceptionPourConsignes(projet) + suiviPourConsignes(projet),
+            retenir: (portee, texte, remplace) => retenir(portee, projet, texte, remplace),
             oublier: (portee, texte) => oublier(portee, projet, texte),
           },
           exemples: {

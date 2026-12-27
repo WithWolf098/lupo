@@ -1,13 +1,14 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { app } from 'electron';
-import { sansAccents } from '../shared/texte';
+import { archiver, archiverDans, plier } from './notesConception';
 
 /**
  * Mémoire des agents (« souviens-toi que… »). Deux notes Markdown, une ligne « - » par souvenir :
  * - projet  : <projet>/Notes/Mémoire des agents.md (visible et modifiable dans le panneau Notes) ;
  * - partout : %APPDATA%\Lupo\memoire.md (Réglages → Agents).
  * Les agents écrivent avec les outils retenir / oublier ; chaque nouvelle session reçoit les deux listes dans ses consignes.
+ * Elle reste donc courte : les détails du jeu vont dans les notes de conception (`notesConception.ts`).
  */
 
 export type PorteeMemoire = 'projet' | 'partout';
@@ -15,6 +16,8 @@ export type PorteeMemoire = 'projet' | 'partout';
 const NOM_NOTE = 'Mémoire des agents.md';
 const MAX_SOUVENIR = 400;
 const MAX_SOUVENIRS = 80;
+/** À partir d'ici, l'agent est prévenu qu'il faut ranger. */
+const PRESQUE_PLEINE = 60;
 
 const fichierProjet = (projet: string) => path.join(projet, 'Notes', NOM_NOTE);
 const fichierGlobal = () => path.join(app.getPath('userData'), 'memoire.md');
@@ -56,13 +59,6 @@ export function lireMemoire(portee: PorteeMemoire, projet = ''): string[] {
   return lignesDe(lire(portee, projet));
 }
 
-/** Sans accents ni majuscules ni ponctuation, pour comparer. */
-const plier = (s: string) =>
-  sansAccents(s)
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
-
 function ecrire(portee: PorteeMemoire, projet: string, souvenirs: { texte: string; date: string }[]): void {
   const f = fichierDe(portee, projet);
   fs.mkdirSync(path.dirname(f), { recursive: true });
@@ -82,33 +78,76 @@ function souvenirsDe(portee: PorteeMemoire, projet: string): { texte: string; da
     .filter((s) => s.texte);
 }
 
-/** Outil retenir : ajoute un souvenir (une phrase), sans doublon. Renvoie le texte pour l'agent. */
-export function retenir(portee: PorteeMemoire, projet: string, texte: string): string {
+const enListe = (l: { texte: string }[]) => l.map((s) => `- ${s.texte}`).join('\n') || '(aucun)';
+
+/** Le seul souvenir visé par quelques mots (ou par sa phrase entière) ; plusieurs ou aucun = erreur avec la liste, pour préciser. */
+function viser(liste: { texte: string; date: string }[], mots: string, portee: PorteeMemoire) {
+  const cle = plier(mots);
+  if (!cle) throw new Error('Dis quel souvenir (quelques mots de sa phrase).');
+  const exacts = liste.filter((s) => plier(s.texte) === cle);
+  const trouves = exacts.length ? exacts : liste.filter((s) => plier(s.texte).includes(cle));
+  if (trouves.length === 1) return trouves[0];
+  if (trouves.length)
+    throw new Error(`Rien n'a changé : ${trouves.length} souvenirs contiennent « ${mots} ». Un seul à la fois, donne plus de mots :\n${enListe(trouves)}`);
+  throw new Error(
+    `Aucun souvenir ne contient « ${mots} » (${portee === 'partout' ? 'tous les projets' : 'ce projet'}). Souvenirs actuels :\n${enListe(liste)}`,
+  );
+}
+
+/** Garde le souvenir retiré : Notes/Archives du projet, ou memoire-archive.md à côté de la mémoire globale. */
+function garder(portee: PorteeMemoire, projet: string, s: { texte: string; date: string }): void {
+  const ligne = `- ${s.texte}${s.date ? ` *(${s.date})*` : ''}`;
+  if (portee === 'partout') archiverDans(path.join(app.getPath('userData'), 'memoire-archive.md'), 'Mémoire des agents', ligne);
+  else archiver(projet, 'Mémoire des agents', ligne);
+}
+
+/** Outil retenir : ajoute un souvenir (une phrase), sans doublon, ou remplace celui que désigne `remplace`. Renvoie le texte pour l'agent. */
+export function retenir(portee: PorteeMemoire, projet: string, texte: string, remplace?: string): string {
   const t = texte.replace(/\s+/g, ' ').trim().slice(0, MAX_SOUVENIR);
   if (!t) throw new Error('Rien à retenir : donne une phrase.');
   const liste = souvenirsDe(portee, projet);
+  if (remplace?.trim()) {
+    const ancien = viser(liste, remplace, portee);
+    if (ancien.texte === t) return `Déjà dans la mémoire : « ${t} ».`;
+    garder(portee, projet, ancien);
+    const nouveau = { texte: t, date: new Date().toISOString().slice(0, 10) };
+    ecrire(
+      portee,
+      projet,
+      liste.filter((s) => s === ancien || plier(s.texte) !== plier(t)).map((s) => (s === ancien ? nouveau : s)),
+    );
+    return `Remplacé : « ${ancien.texte} » → « ${t} ». Les agents déjà ouverts le sauront à leur prochaine conversation.`;
+  }
   if (liste.some((s) => plier(s.texte) === plier(t))) return `Déjà dans la mémoire (${portee === 'partout' ? 'tous les projets' : 'ce projet'}) : « ${t} ».`;
   if (liste.length >= MAX_SOUVENIRS)
-    throw new Error(`La mémoire est pleine (${MAX_SOUVENIRS} souvenirs). Propose à l'utilisateur d'en oublier (outil oublier) ou regroupe-les.`);
+    throw new Error(
+      `La mémoire est pleine (${MAX_SOUVENIRS} souvenirs) : rien n'est enregistré. ` +
+        (portee === 'partout'
+          ? "Propose à l'utilisateur d'en retirer (outil oublier), ou remplace un souvenir dépassé (« remplace »)."
+          : "Si la décision en corrige une, remplace-la (« remplace »). Sinon, écris-la dans la note de conception de son thème (Notes/Conception), puis propose à l'utilisateur d'y ranger les souvenirs du même thème et de les retirer d'ici."),
+    );
   liste.push({ texte: t, date: new Date().toISOString().slice(0, 10) });
   ecrire(portee, projet, liste);
+  const alerte =
+    portee === 'projet' && liste.length >= PRESQUE_PLEINE
+      ? ` ⚠ Mémoire bientôt pleine (${liste.length} sur ${MAX_SOUVENIRS}) : dis-le à l'utilisateur et propose de ranger les décisions par thème dans Notes/Conception.`
+      : '';
   return portee === 'partout'
     ? `Retenu pour tous les projets : « ${t} ». (Réglages → Agents pour le revoir.) Les agents déjà ouverts le sauront à leur prochaine conversation.`
-    : `Retenu pour ce projet : « ${t} ». (Note « Mémoire des agents » du panneau Notes.) Les agents déjà ouverts le sauront à leur prochaine conversation.`;
+    : `Retenu pour ce projet : « ${t} ». (Note « Mémoire des agents » du panneau Notes.) Les agents déjà ouverts le sauront à leur prochaine conversation.${alerte}`;
 }
 
-/** Outil oublier : retire les souvenirs qui contiennent le texte donné. */
+/** Outil oublier : retire un souvenir, désigné par quelques mots. Un seul à la fois. */
 export function oublier(portee: PorteeMemoire, projet: string, texte: string): string {
-  const cle = plier(texte);
   const liste = souvenirsDe(portee, projet);
-  if (!cle) throw new Error('Dis quoi oublier (quelques mots du souvenir).');
-  const gardes = liste.filter((s) => !plier(s.texte).includes(cle));
-  if (gardes.length === liste.length) {
-    return `Aucun souvenir ne contient « ${texte} » (${portee === 'partout' ? 'tous les projets' : 'ce projet'}). Souvenirs actuels :\n${liste.map((s) => `- ${s.texte}`).join('\n') || '(aucun)'}`;
-  }
-  ecrire(portee, projet, gardes);
-  const partis = liste.filter((s) => !gardes.includes(s)).map((s) => `- ${s.texte}`);
-  return `Oublié :\n${partis.join('\n')}`;
+  const parti = viser(liste, texte, portee);
+  garder(portee, projet, parti);
+  ecrire(
+    portee,
+    projet,
+    liste.filter((s) => s !== parti),
+  );
+  return `Oublié : « ${parti.texte} ».`;
 }
 
 /** Réglages → Agents : remplace toute la mémoire globale (les dates des souvenirs gardés sont conservées). */

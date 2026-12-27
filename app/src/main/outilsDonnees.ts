@@ -1,11 +1,13 @@
 // Outils de Lupo donnés à ChatGPT, les mêmes que ceux de Claude : chiffres du jeu et marché Roblox en lecture seule,
-// et `retenir`, sa seule écriture (une ligne dans la mémoire de ce projet ; ni effacer, ni « tous les projets »). Les clés restent dans Lupo : ChatGPT ne reçoit que le texte.
+// et ses seules écritures : `retenir` / `oublier` (mémoire de ce projet, jamais « tous les projets ») et `noter_conception` (Notes/Conception).
+// Les clés restent dans Lupo : ChatGPT ne reçoit que le texte.
 import { erreursPourAgent } from './ipcErreurs';
 import { pubsPourAgent } from './ipcPubs';
 import { radarOuvert } from './ipcRadar';
 import { statsPourAgent } from './ipcStats';
 import { marcheRoblox, type DemandeMarche } from './marcheRoblox';
-import { retenir } from './memoire';
+import { oublier, retenir } from './memoire';
+import { ecrireConception } from './notesConception';
 import type { OutilChatgpt } from './outilsLecture';
 
 // Les arguments viennent du modèle : tout ce qui n'a pas le bon type est ignoré.
@@ -39,7 +41,8 @@ export const OUTILS_DONNEES: Record<string, OutilChatgpt> = {
     montrer: (a) => ({ nom: 'mcp__logiciel__pubs_miniatures', entree: a }),
   },
   erreurs_joueurs: {
-    description: 'Erreurs de scripts des vrais joueurs du jeu publié, 7 derniers jours : nombre, message, trace, version. Lecture seule : Claude les corrige et les retire de la liste.',
+    description:
+      'Erreurs de scripts des vrais joueurs du jeu publié, 7 derniers jours : nombre, message, trace, version. Lecture seule : Claude les corrige et les retire de la liste.',
     champs: {},
     requis: [],
     faire: async (projet) => ({ texte: await erreursPourAgent(projet, { action: 'lister' }) }),
@@ -72,10 +75,42 @@ export const OUTILS_DONNEES: Record<string, OutilChatgpt> = {
   },
   retenir: {
     description:
-      'Ajoute une phrase à la mémoire du projet, que Claude et toi recevrez dans vos prochaines conversations. Seulement quand l’utilisateur le demande (« souviens-toi que… », « retiens… », « à partir de maintenant… ») ou valide une décision durable sur le jeu. Il la voit et la corrige dans la note « Mémoire des agents » (panneau Notes).',
-    champs: { texte: { type: 'string', description: 'Une phrase courte, au présent, compréhensible sans la conversation (ex. « La monnaie du jeu s’appelle Gemmes, jamais Coins. »)' } },
+      'Ajoute une phrase à la mémoire du projet, ou remplace un souvenir dépassé (« remplace »). Claude et toi la recevrez dans vos prochaines conversations. Seulement quand l’utilisateur le demande (« souviens-toi que… », « retiens… », « à partir de maintenant… ») ou valide une décision durable sur le jeu. Il la voit et la corrige dans la note « Mémoire des agents » (panneau Notes).',
+    champs: {
+      texte: {
+        type: 'string',
+        description: 'Une phrase courte, au présent, compréhensible sans la conversation (ex. « La monnaie du jeu s’appelle Gemmes, jamais Coins. »)',
+      },
+      remplace: { type: 'string', description: 'Quelques mots du souvenir dépassé que cette phrase remplace (un seul à la fois)' },
+    },
     requis: ['texte'],
-    faire: async (projet, a) => ({ texte: retenir('projet', projet, texte(a.texte) ?? '') }),
-    montrer: (a) => ({ nom: 'mcp__logiciel__retenir', entree: { texte: texte(a.texte) ?? '' } }),
+    faire: async (projet, a) => ({ texte: retenir('projet', projet, texte(a.texte) ?? '', texte(a.remplace)) }),
+    montrer: (a) => ({ nom: 'mcp__logiciel__retenir', entree: { texte: texte(a.texte) ?? '', remplace: texte(a.remplace) ?? '' } }),
+  },
+  oublier: {
+    description:
+      'Retire un souvenir de la mémoire du projet, un seul à la fois (gardé dans Notes/Archives). Seulement quand l’utilisateur abandonne une décision, le demande, ou après avoir rangé ce souvenir dans une note de conception avec son accord.',
+    champs: { texte: { type: 'string', description: 'Quelques mots du souvenir, assez pour n’en désigner qu’un' } },
+    requis: ['texte'],
+    faire: async (projet, a) => ({ texte: oublier('projet', projet, texte(a.texte) ?? '') }),
+    montrer: (a) => ({ nom: 'mcp__logiciel__oublier', entree: { texte: texte(a.texte) ?? '' } }),
+  },
+  noter_conception: {
+    description:
+      'Écrit dans une note de conception du projet (Notes/Conception/<thème>.md), partagée avec Claude : crée la note, ajoute un passage, ou en remplace / retire un (« remplace » ; l’ancien est gardé dans Notes/Archives). Seulement pour ce que l’utilisateur a demandé ou validé. Lis la note avant de la changer.',
+    champs: {
+      note: { type: 'string', description: 'Thème = nom de la note (ex. « Économie ») ; créée si elle n’existe pas' },
+      texte: { type: 'string', description: 'Texte à écrire, en Markdown ; vide avec « remplace » = retirer le passage' },
+      remplace: { type: 'string', description: 'Passage exact de la note à remplacer (sans les numéros de ligne) ; absent = ajouter' },
+      partie: { type: 'string', description: 'Pour ajouter : titre « ## » où écrire, créé s’il manque (défaut : fin de la note)' },
+    },
+    requis: ['note', 'texte'],
+    faire: async (projet, a) => ({
+      texte: ecrireConception(projet, { note: texte(a.note) ?? '', texte: texte(a.texte) ?? '', remplace: texte(a.remplace), partie: texte(a.partie) }),
+    }),
+    montrer: (a) => ({
+      nom: 'mcp__logiciel__noter_conception',
+      entree: { note: texte(a.note) ?? '', action: !texte(a.remplace) ? 'ajouter' : texte(a.texte) ? 'remplacer' : 'retirer' },
+    }),
   },
 };

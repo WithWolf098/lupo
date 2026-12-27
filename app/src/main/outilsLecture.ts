@@ -1,4 +1,4 @@
-// Outils de lecture donnés à ChatGPT : seulement les fichiers du projet, jamais d'écriture.
+// Outils de lecture donnés à ChatGPT : seulement les fichiers du projet, jamais d'écriture (ses rares écritures : `outilsDonnees.ts`).
 // (La lecture seule de Codex laisserait lire tout le PC : son terminal est coupé et remplacé par ceux-ci.)
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -95,7 +95,9 @@ async function chercher(projet: string, a: Record<string, unknown>): Promise<Res
   const racine = await fs.promises.realpath(projet);
   const base = await dansLeProjet(projet, chaine(a.dossier));
   const l: string[] = [];
+  const archives = path.join(racine, 'Notes', 'Archives') + path.sep; // anciennes valeurs : seulement si on cherche dedans
   for await (const f of parcourir(base)) {
+    if (f.startsWith(archives) && !`${base}${path.sep}`.startsWith(archives)) continue;
     const texte = await lireTexte(f).catch(() => null);
     if (texte === null || !texte.toLowerCase().includes(cherche)) continue;
     const lignes = texte.split(/\r?\n/);

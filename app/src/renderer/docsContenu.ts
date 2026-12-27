@@ -306,7 +306,10 @@ Les skills sont des **fiches** que les agents lisent quand elles servent : TypeS
 Dis « **souviens-toi que…** » : l'agent l'écrit dans une note.
 - **Pour ce projet** : \`Notes/Mémoire des agents.md\`.
 - **Pour tous les projets** : réglable dans **Réglages → Agents**.
-Dis « oublie… » pour retirer un souvenir.
+Dis « oublie… » pour retirer un souvenir. Si tu changes d'avis, l'agent **remplace** l'ancien. Ce qui est retiré reste dans \`Notes/Archives\`.
+
+## Notes de conception
+Les détails du jeu (prix, chiffres, règles) vont dans \`Notes/Conception\`, **une note par thème** : Tours, Économie, Vagues… Claude et ChatGPT les créent et les corrigent quand tu valides une décision. La mémoire garde 80 phrases au plus : quand elle se remplit, demande à un agent de **ranger la mémoire dans des notes par thème**.
 
 **Leçons** : quand tu corriges un agent sur une erreur qui pourrait revenir, il note tout seul une règle (« Leçon : … ») dans la même note. Tous les prochains agents la respectent. Efface la ligne si elle ne te va pas.
 

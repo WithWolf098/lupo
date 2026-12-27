@@ -399,6 +399,13 @@ function decrireBrut(nom: string, e: Record<string, unknown>): Description {
       return { icone: i(IImage), verbe: 'Inspirations', enCours: 'regarde tes inspirations', detail: chaine(e.texte) };
     case 'mcp__logiciel__retenir':
       return { icone: i(IBulle), verbe: e.portee === 'partout' ? 'Mémoire (tous les projets)' : 'Mémoire', enCours: 'retient', detail: chaine(e.texte) };
+    case 'mcp__logiciel__noter_conception':
+      return {
+        icone: i(ICrayon),
+        verbe: e.action === 'retirer' ? 'Note de conception (retrait)' : e.action === 'remplacer' ? 'Note de conception (correction)' : 'Note de conception',
+        enCours: 'écrit dans la note',
+        detail: chaine(e.note),
+      };
     case 'mcp__logiciel__oublier':
       return { icone: i(IBulle), verbe: 'Oubli', enCours: 'oublie', detail: chaine(e.texte) };
     case 'mcp__logiciel__montrer_modele': {
@@ -1386,7 +1393,7 @@ export function PanneauAgent({ agentId, projet, actif, compact, agrandi, onAgran
           </button>
           <BoutonMicro onTexte={inserer} aLaMain={aLaMain} />
           {chatgpt ? (
-            <span className="badge-lecture" title={t('ChatGPT lit le projet et peut seulement ajouter des souvenirs à sa mémoire.')}>
+            <span className="badge-lecture" title={t('ChatGPT ne modifie pas le jeu : il écrit seulement dans la mémoire du projet et les notes de conception.')}>
               {t('Lecture seule')}
             </span>
           ) : (

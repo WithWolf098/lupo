@@ -52,6 +52,9 @@ export const EN_CHAT: Record<string, string> = {
   'Mémoire (tous les projets)': 'Memory (all projects)',
   Mémoire: 'Memory',
   Oubli: 'Forget',
+  'Note de conception': 'Design note',
+  'Note de conception (correction)': 'Design note (correction)',
+  'Note de conception (retrait)': 'Design note (removal)',
   Image: 'Image',
 
   // Description des outils : activité en cours
@@ -82,6 +85,7 @@ export const EN_CHAT: Record<string, string> = {
   'regarde l’effet': 'looks at the effect',
   'regarde la cinématique': 'looks at the cutscene',
   retient: 'remembers',
+  'écrit dans la note': 'writes in the note',
   oublie: 'forgets',
   'ouvre l’aperçu de': 'opens the preview of',
   'travaille dans {serveur}': 'works in {serveur}',
@@ -335,7 +339,8 @@ export const EN_CHAT: Record<string, string> = {
   'Aide-moi à équilibrer les prix et les gains': 'Help me balance prices and earnings',
   'Des idées pour que les joueurs reviennent demain': 'Ideas to make players come back tomorrow',
   'Lecture seule': 'Read only',
-  'ChatGPT lit le projet et peut seulement ajouter des souvenirs à sa mémoire.': 'ChatGPT reads the project and can only add notes to its memory.',
+  'ChatGPT ne modifie pas le jeu : il écrit seulement dans la mémoire du projet et les notes de conception.':
+    'ChatGPT does not change the game: it only writes to the project memory and the design notes.',
   'Conseiller : game design, équilibrage, interfaces. Il lit le projet, sans modifier le jeu.': 'Advisor: game design, balancing, interfaces. It reads the project, without changing the game.',
   'Continuer avec ChatGPT': 'Continue with ChatGPT',
   'Utilise ton abonnement ChatGPT dans Lupo.': 'Use your ChatGPT plan in Lupo.',

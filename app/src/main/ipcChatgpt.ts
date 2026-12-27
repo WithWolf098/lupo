@@ -12,6 +12,7 @@ import { cleSession, envoyer, etat, projetOuvert, sessionsChatgpt } from './etat
 import { ecrireJson, lireJson } from './fichiersJson';
 import { genreDuProjet } from './inspirations';
 import { memoirePourConsignes } from './memoire';
+import { conceptionPourConsignes } from './notesConception';
 import { outilsConseil } from './outilsConseil';
 import { OUTILS_DONNEES } from './outilsDonnees';
 import { lirePlaces } from './placesProjet';
@@ -85,6 +86,7 @@ function consignesProjet(projet: string, role?: string): string {
     }
   };
   ajouter(() => memoirePourConsignes(projet));
+  ajouter(() => conceptionPourConsignes(projet));
   ajouter(() => {
     const g = genreDuProjet(projet);
     return g ? `Genre du jeu : ${g}.` : '';
