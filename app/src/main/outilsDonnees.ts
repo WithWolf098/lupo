@@ -1,5 +1,5 @@
 // Outils de Lupo donnés à ChatGPT, les mêmes que ceux de Claude : chiffres du jeu et marché Roblox en lecture seule,
-// et ses seules écritures : `retenir` / `oublier` (mémoire de ce projet, jamais « tous les projets ») et `noter_conception` (Notes/Conception).
+// et ses seules écritures : `retenir` / `oublier` (mémoire de ce projet, jamais « tous les projets ») et `noter_conception` (Notes/Conception et Notes/Suivi du jeu.md).
 // Les clés restent dans Lupo : ChatGPT ne reçoit que le texte.
 import { erreursPourAgent } from './ipcErreurs';
 import { pubsPourAgent } from './ipcPubs';
@@ -7,7 +7,7 @@ import { radarOuvert } from './ipcRadar';
 import { statsPourAgent } from './ipcStats';
 import { marcheRoblox, type DemandeMarche } from './marcheRoblox';
 import { oublier, retenir } from './memoire';
-import { ecrireConception } from './notesConception';
+import { ecrireConception, estSuivi } from './notesConception';
 import type { OutilChatgpt } from './outilsLecture';
 
 // Les arguments viennent du modèle : tout ce qui n'a pas le bon type est ignoré.
@@ -97,9 +97,9 @@ export const OUTILS_DONNEES: Record<string, OutilChatgpt> = {
   },
   noter_conception: {
     description:
-      'Écrit dans une note de conception du projet (Notes/Conception/<thème>.md), partagée avec Claude : crée la note, ajoute un passage, ou en remplace / retire un (« remplace » ; l’ancien est gardé dans Notes/Archives). Seulement pour ce que l’utilisateur a demandé ou validé. Lis la note avant de la changer.',
+      'Écrit dans une note de conception du projet (Notes/Conception/<thème>.md) ou dans le suivi du jeu (Notes/Suivi du jeu.md), partagés avec Claude : crée la note, ajoute un passage, ou en remplace / retire un (« remplace » ; l’ancien est gardé dans Notes/Archives). Seulement pour ce que l’utilisateur a demandé ou validé. Lis la note avant de la changer.',
     champs: {
-      note: { type: 'string', description: 'Thème = nom de la note (ex. « Économie ») ; créée si elle n’existe pas' },
+      note: { type: 'string', description: 'Thème = nom de la note (ex. « Économie »), créée si elle n’existe pas ; « Suivi du jeu » = la note de suivi' },
       texte: { type: 'string', description: 'Texte à écrire, en Markdown ; vide avec « remplace » = retirer le passage' },
       remplace: { type: 'string', description: 'Passage exact de la note à remplacer (sans les numéros de ligne) ; absent = ajouter' },
       partie: { type: 'string', description: 'Pour ajouter : titre « ## » où écrire, créé s’il manque (défaut : fin de la note)' },
@@ -110,7 +110,11 @@ export const OUTILS_DONNEES: Record<string, OutilChatgpt> = {
     }),
     montrer: (a) => ({
       nom: 'mcp__logiciel__noter_conception',
-      entree: { note: texte(a.note) ?? '', action: !texte(a.remplace) ? 'ajouter' : texte(a.texte) ? 'remplacer' : 'retirer' },
+      entree: {
+        note: texte(a.note) ?? '',
+        suivi: estSuivi(texte(a.note) ?? ''),
+        action: !texte(a.remplace) ? 'ajouter' : texte(a.texte) ? 'remplacer' : 'retirer',
+      },
     }),
   },
 };

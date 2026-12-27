@@ -7,7 +7,7 @@ import * as path from 'node:path';
  */
 
 export const NOTE_SUIVI = 'Suivi du jeu.md';
-const MAX_CONSIGNES = 5000;
+export const MAX_CONSIGNES = 5000;
 
 export const MODELE_SUIVI = (nom: string) => `# Suivi de ${nom}
 

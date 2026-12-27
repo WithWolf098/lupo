@@ -53,6 +53,10 @@ export const EN_CHAT: Record<string, string> = {
   Mémoire: 'Memory',
   Oubli: 'Forget',
   'Note de conception': 'Design note',
+  'Suivi du jeu': 'Game progress',
+  ajout: 'addition',
+  correction: 'correction',
+  retrait: 'removal',
   'Note de conception (correction)': 'Design note (correction)',
   'Note de conception (retrait)': 'Design note (removal)',
   Image: 'Image',
@@ -339,8 +343,8 @@ export const EN_CHAT: Record<string, string> = {
   'Aide-moi à équilibrer les prix et les gains': 'Help me balance prices and earnings',
   'Des idées pour que les joueurs reviennent demain': 'Ideas to make players come back tomorrow',
   'Lecture seule': 'Read only',
-  'ChatGPT ne modifie pas le jeu : il écrit seulement dans la mémoire du projet et les notes de conception.':
-    'ChatGPT does not change the game: it only writes to the project memory and the design notes.',
+  'ChatGPT ne modifie pas le jeu : il écrit seulement dans la mémoire du projet, le suivi du jeu et les notes de conception.':
+    'ChatGPT does not change the game: it only writes to the project memory, the game progress note and the design notes.',
   'Conseiller : game design, équilibrage, interfaces. Il lit le projet, sans modifier le jeu.': 'Advisor: game design, balancing, interfaces. It reads the project, without changing the game.',
   'Continuer avec ChatGPT': 'Continue with ChatGPT',
   'Utilise ton abonnement ChatGPT dans Lupo.': 'Use your ChatGPT plan in Lupo.',

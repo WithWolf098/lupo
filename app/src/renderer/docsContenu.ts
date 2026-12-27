@@ -314,7 +314,7 @@ Les détails du jeu (prix, chiffres, règles) vont dans \`Notes/Conception\`, **
 **Leçons** : quand tu corriges un agent sur une erreur qui pourrait revenir, il note tout seul une règle (« Leçon : … ») dans la même note. Tous les prochains agents la respectent. Efface la ligne si elle ne te va pas.
 
 ## Suivi du jeu
-La note \`Notes/Suivi du jeu.md\` dit **où en est le jeu**, ce qui reste à faire et les décisions déjà prises. Chaque nouvel agent la lit en arrivant et la met à jour après un changement important : plus besoin de tout réexpliquer.
+La note \`Notes/Suivi du jeu.md\` dit **où en est le jeu**, ce qui reste à faire et les décisions déjà prises. Chaque nouvel agent, Claude ou ChatGPT, la lit en arrivant et la met à jour après un changement important : plus besoin de tout réexpliquer.
 
 ## Plusieurs agents en même temps
 Lupo note les fichiers que chaque agent est en train de modifier. Au message suivant, les autres agents reçoivent cette liste et n'y touchent pas tant que le premier n'a pas fini.
