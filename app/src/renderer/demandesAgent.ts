@@ -43,7 +43,7 @@ export function confierA(projet: string, texte: string, dest: Destination = 'aut
 
 /** Les demandes des boutons sont écrites pour Claude (skills, corrections) : ChatGPT, qui ne fait que lire, en donne l'analyse et le plan. */
 const POUR_CHATGPT = `Cette demande a été écrite pour Claude, qui modifie le jeu. Toi, donne-moi ton avis de conseiller : « Charge lupo:X » veut dire lire_methode X, si tu l'as ; ignore sans le commenter ce qui n'est pas pour toi (fabriquer, coder, choisir_da), et ne prétends pas modifier, fabriquer ou enregistrer quelque chose.
-Lis le projet, les chiffres du jeu, le marché ou les vidéos avec tes outils, donne ton analyse et ce que tu proposes, puis finis par une demande complète que je pourrai envoyer à Claude (quoi faire, où, valeurs exactes, comment vérifier).
+Lis le projet, les chiffres du jeu, le marché ou les vidéos avec tes outils, donne en court ton analyse et ce que tu proposes, puis une demande complète que je pourrai envoyer à Claude (quoi faire, où, valeurs exactes, comment vérifier) : les détails sont dans cette demande, pas répétés avant.
 
 La demande :
 {texte}`;
